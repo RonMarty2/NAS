@@ -90,7 +90,7 @@
                 <input type="hidden" name="tmdb_id" value="{{ r.tmdb_id }}">
                 <input type="hidden" name="media_type" value="{{ media_type }}">
                 {% set year_label = r.year or "s/f" %}
-                <button type="submit" class="btn btn-primary" onclick="return confirm('¿Usar {{ r.title|e }} ({{ year_label }}) para este archivo?');">✅ Usar este</button>
+                <button type="submit" class="btn btn-primary" onclick='return confirm("¿Usar " + {{ r.title|tojson }} + " (" + {{ year_label|string|tojson }} + ") para este archivo?");'>✅ Usar este</button>
               </form>
             </article>
           {% endfor %}

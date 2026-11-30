@@ -4,6 +4,7 @@ Cada fallo que aparezca con una descarga se agrega aquí antes de arreglarlo.
 Uso: python tests/test_reconocimiento.py
 """
 import os
+import re
 import sys
 import tempfile
 
@@ -180,6 +181,25 @@ def casos_catalogo(fallos):
     return n
 
 
+def casos_confirmar(fallos):
+    """Un apóstrofo en un nombre rompía el confirm() y la acción se hacía sin
+    preguntar. En un on...="..." solo pueden ir números; el texto va en un
+    atributo entre comillas simples y con |tojson."""
+    from app.main import templates
+    carpeta = os.path.join(os.path.dirname(__file__), "..", "app", "templates")
+    nombres = sorted(f for f in os.listdir(carpeta) if f.endswith(".html"))
+    for nombre in nombres:
+        templates.env.get_template(nombre)   # falla si la plantilla no compila
+        with open(os.path.join(carpeta, nombre), encoding="utf-8") as f:
+            texto = f.read()
+        malos = [e for atributo in re.findall(r'\bon\w+="([^"]*)"', texto)
+                 for e in re.findall(r"\{\{\s*(.*?)\s*\}\}", atributo)
+                 if not re.search(r"(\.count|\.id|\['id'\])$", e)]
+        if malos:
+            fallos.append(f"{nombre}: texto dentro de un on...=\"\": {malos}")
+    return len(nombres)
+
+
 def main():
     db.init_db()
     fallos = []
@@ -194,7 +214,7 @@ def main():
         got = tmdb.sure_match(buscado, "series", anio)
         if (got and got["title"]) != esperado:
             fallos.append(f"buscar {buscado!r}: {got}")
-    total = len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos)
+    total = len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos) + casos_confirmar(fallos)
     for f in fallos:
         print("FALLA", f)
     print(f"{total - len(fallos)} bien, {len(fallos)} mal")

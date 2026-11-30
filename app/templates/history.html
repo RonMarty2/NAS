@@ -66,7 +66,7 @@
           <td>
             {% if it["dest_path"] and it["original_path"] %}
               <form method="post" action="/item/{{ it['id'] }}/undo" style="margin:0;"
-                    onsubmit="return confirm('¿Devolver «{{ it['filename']|e }}» a la carpeta de descargas y a la bandeja de pendientes?');">
+                    onsubmit='return confirm("¿Devolver «" + {{ it["filename"]|tojson }} + "» a la carpeta de descargas y a la bandeja de pendientes?");'>
                 <button class="btn btn-ghost btn-sm" type="submit" title="Devolver a descargas">↩️ Deshacer</button>
               </form>
             {% endif %}

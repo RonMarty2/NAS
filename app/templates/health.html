@@ -59,7 +59,7 @@
                 <small>{{ item.path }}</small>
                 <small class="missing-text">{{ item.reason }}</small>
               </div>
-              <form method="post" action="/health/delete" onsubmit="return confirm('¿Borrar este archivo del disco?\n\n{{ item.path }}\n\nEsta acción no se puede deshacer.');">
+              <form method="post" action="/health/delete" onsubmit='return confirm("¿Borrar este archivo del disco?\n\n" + {{ item.path|tojson }} + "\n\nEsta acción no se puede deshacer.");'>
                 <input type="hidden" name="path" value="{{ item.path }}">
                 <button type="submit" class="btn btn-danger">🗑️ Borrar</button>
               </form>
@@ -90,7 +90,7 @@
                 <small>{{ item.path }}</small>
                 <small>{{ item.reason }}</small>
               </div>
-              <form method="post" action="/health/delete" onsubmit="return confirm('¿Borrar este archivo del disco?\n\n{{ item.path }}');">
+              <form method="post" action="/health/delete" onsubmit='return confirm("¿Borrar este archivo del disco?\n\n" + {{ item.path|tojson }});'>
                 <input type="hidden" name="path" value="{{ item.path }}">
                 <button type="submit" class="btn btn-danger">🗑️ Borrar</button>
               </form>
