@@ -1,0 +1,65 @@
+# Plan: comprimir películas grandes (pestaña "Comprimir")
+
+Estado: PLANIFICADO (2026-11-29). Nada construido ni convertido todavía.
+
+## Objetivo
+Elegir una película con un clic, copiarla al PC, convertirla con la RTX 4070 Ti, devolverla a su
+carpeta del NAS más liviana, viendo el avance y con registro de todo.
+
+## Medido el 2026-11-29 (solo lectura)
+- PC: RTX 4070 Ti; ffmpeg en `C:\ffmpeg` lista `hevc_nvenc`, `av1_nvenc`, `libvmaf` (sin probar aún).
+- Discos: F: SSD NVMe 476 GB libres (usar para temporales); C: 82 GB libres. Red 1 Gbps.
+- NAS: `Y:` = `\\RONNAS\video`, 96 % usado, 317 GB libres. Papelera de la app: 533 elementos (72 GB).
+- Carpetas de películas (peliculas, infantiles, animadas, anime-pelis, MIDAMI): 622 videos, 2,0 TB.
+- Más de 8 GB: 38 archivos, 642 GB:
+  - SDR H.264/VC-1 con 15 Mbps o más: 9 / 216 GB (primeros candidatos)
+  - HDR10: 7 / 169 GB (necesita prueba de metadatos HDR)
+  - Dolby Vision perfil 8.1: 3 / 58 GB (no tocar por defecto: se pierde Dolby Vision)
+  - SDR H.264 bajo 15 Mbps: 13 / 136 GB (ganancia menor)
+  - Ya en HEVC SDR: 6 / 62 GB (no tocar)
+- Idiomas que no son español/inglés/japonés/chino: 11 GB en total (casi todo en Duro de matar y El regreso del Jedi).
+
+## Arquitectura
+- Panel del NAS (puerto 8678): pestaña "Comprimir": lista, elegir, avance, historial.
+- Ayudante en el PC (solo en el equipo con la 4070 Ti): hace el trabajo.
+- Comunicación por archivos en una carpeta del recurso video: el panel escribe `pedido.json`,
+  el ayudante escribe `estado.json`. Un solo escritor por archivo. Ignorar esa carpeta en
+  vigilante, catálogo, comparador y Jellyfin.
+- Un trabajo a la vez.
+
+## Pasos de un trabajo
+1. Antes: espacio en F: y en el NAS; anotar tamaño y fecha del original.
+2. Copiar a F: (se reanuda desde donde quedó). Control: tamaño.
+3. Muestra: 3 trozos de 1 min, puntaje VMAF y tamaño estimado. Aprobar. (HDR: además mirar en la TV.)
+4. Convertir (10 bits HEVC por defecto; subtítulos y capítulos se copian). Si se corta, este paso
+   se repite desde cero.
+5. Control único del resultado: sin errores, duración, pistas, subtítulos, HDR.
+6. Subir al NAS con nombre temporal (se reanuda). El NAS calcula la huella SHA-256 y se compara
+   con la del PC.
+7. Cambio: comprobar que el original no cambió; original a papelera; el nuevo toma su lugar;
+   refrescar Jellyfin; corregir etiquetas del nombre si cambió el audio.
+8. Ronald lo mira en la TV y confirma el borrado del original (ahí se libera el espacio).
+
+No se agregan más controles que los de arriba (pedido de Ronald: sin dobles verificaciones).
+
+## Durante el trabajo
+Aviso visible "NO APAGUES" con fase, porcentaje y tiempo restante; el PC no se suspende mientras
+trabaja; si el ayudante deja de reportar, el panel muestra "interrumpido en el paso N" con botón
+Continuar.
+
+## Registro por película
+Fecha, tamaño antes/después, ajustes, pistas conservadas, puntaje, huella, duración de cada paso,
+errores y estado (en curso, interrumpido, listo para revisar, confirmado, restaurado).
+
+## Fases
+0. Piloto sin panel: muestras de "Duro de matar (1988)" (no toca el original).
+1. Ayudante en el PC con una película completa.
+2. Pestaña en el panel.
+3. Cola de varias películas. Series: más adelante.
+
+## Decisiones pendientes
+1. Marca y modelo de la TV (y barra de sonido): define 4K/1080p, HEVC/AV1 y audio.
+2. Audio: A) español latino + original (recomendada) / B) todo.
+3. Dónde verlo: A) pestaña en el panel del NAS (recomendada) / B) programa aparte en el PC
+   (ya existe `pc_auditor`, sin base de datos local en esta carpeta).
+4. Empezar por el piloto: sí/no.
