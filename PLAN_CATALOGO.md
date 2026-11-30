@@ -1,6 +1,7 @@
 # Plan: faltantes confiables y catálogo claro
 
-Estado: PLAN (2026-11-30). Nada de código cambiado; falta el OK de Ronald.
+Estado: HECHO el 2026-11-30 (Ronald eligió A: las dos fases juntas). Falta actualizar la app en el NAS
+y comprobar Supernatural. Resultado en `BITACORA.md`.
 
 ## Pedido
 «Supernatural no está completo y en mi NAS Organizer no sale; algún buscador; mi catálogo no se ve bien para saber lo que tengo».

@@ -13,11 +13,18 @@
           {% if missing.total_upcoming %}
             Hay {{ missing.total_upcoming }} que aún no se estrenan.
           {% endif %}
+          {% if missing.unchecked %}
+            Hay <strong>{{ missing.unchecked|length }} serie(s) sin revisar</strong>: todavía no se sabe si les falta algo.
+          {% endif %}
         </p>
       </div>
     </section>
 
-    {% if not missing.total_movies and not missing.total_episodes and not missing.total_upcoming and not missing.total_upgrades %}
+    {% include "search_box.html" %}
+    {% include "checking.html" %}
+
+    <div id="libContent">
+    {% if not missing.total_movies and not missing.total_episodes and not missing.total_upcoming and not missing.total_upgrades and not missing.unchecked %}
       <section class="album-empty">
         <h2>¡No te falta nada!</h2>
         <p>Todas tus sagas y series están completas. Usa <a href="/wishlist">Deseos</a> para apuntar cosas nuevas que quieras conseguir.</p>
@@ -25,6 +32,9 @@
     {% else %}
       <div class="missing-filters" role="tablist" aria-label="Filtrar secciones de faltantes">
         <button type="button" class="missing-filter-btn active" data-missing-filter="all">Todas</button>
+        {% if missing.unchecked %}
+          <button type="button" class="missing-filter-btn" data-missing-filter="unchecked">❔ Sin revisar <span class="mf-count">{{ missing.unchecked|length }}</span></button>
+        {% endif %}
         {% if missing.movies %}
           <button type="button" class="missing-filter-btn" data-missing-filter="movies">🎬 Pelis que faltan <span class="mf-count">{{ missing.total_movies }}</span></button>
         {% endif %}
@@ -63,6 +73,50 @@
       </section>
     {% endif %}
 
+    {% if missing.unchecked %}
+      <section class="album-section" data-missing-section="unchecked">
+        <div class="album-section-head">
+          <h2>❔ Series sin revisar</h2>
+          <span>{{ missing.unchecked|length }} serie(s): todavía no se sabe si les falta algo</span>
+        </div>
+        <div class="missing-show-list">
+          {% for show in missing.unchecked %}
+            <article class="missing-show">
+              <div class="missing-show-poster">
+                {% if show.poster_url %}
+                  <img src="{{ show.poster_url }}" alt="" loading="lazy" class="poster-zoom" data-title="{{ show.title }}{% if show.year %} ({{ show.year }}){% endif %}">
+                {% else %}<div class="album-poster-empty">Sin imagen</div>{% endif %}
+              </div>
+              <div class="missing-show-info">
+                <h3>
+                  {% if show.tmdb_id %}
+                    <a href="/catalog/series?tmdb_id={{ show.tmdb_id }}" style="color:inherit;">{{ show.title }}{% if show.year %} ({{ show.year }}){% endif %}</a>
+                  {% else %}
+                    {{ show.title }}
+                  {% endif %}
+                </h3>
+                <p>
+                  <span class="lib-state unknown">{{ 'Sin revisar' if show.tmdb_id else 'Sin reconocer' }}</span>
+                  <span>Tienes {{ show.owned_total }} {{ 'episodio(s)' if show.tmdb_id else 'archivo(s)' }}</span>
+                  {% if show.tmdb_id %}
+                    <form method="post" action="/catalog/series/check" onsubmit="return markSubmitting(this, 'Revisando...');">
+                      <input type="hidden" name="tmdb_id" value="{{ show.tmdb_id }}">
+                      <button type="submit" class="btn btn-secondary btn-sm">Revisar ahora</button>
+                    </form>
+                  {% elif show.path %}
+                    <a class="btn btn-secondary btn-sm" href="/catalog/fix?path={{ show.path|urlencode }}&media_type=series">✏️ Corregir</a>
+                  {% endif %}
+                </p>
+                {% if not show.tmdb_id and not show.path %}
+                  <small>Importa su carpeta desde Catálogo (Mantenimiento) para poder corregirla.</small>
+                {% endif %}
+              </div>
+            </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
     {% if missing.shows %}
       <section class="album-section" data-missing-section="shows">
         <div class="album-section-head">
@@ -83,16 +137,12 @@
                   <span class="album-chip warn">Faltan {{ show.missing_total }}</span>
                   <button type="button" class="btn btn-secondary copy-btn" data-copy="{{ show.title }}{% if show.year %} {{ show.year }}{% endif %}">📋 Copiar nombre</button>
                 </p>
-                {% for season in show.seasons %}
-                  <small class="missing-text">
-                    <strong>{{ season.name }}:</strong>
-                    {% if season.whole_season %}
-                      completa ({{ season.total_count }} episodios)
-                    {% else %}
-                      episodios {{ season.missing_episodes[:20]|join(", ") }}{% if season.missing_episodes|length > 20 %} … y {{ season.missing_episodes|length - 20 }} más{% endif %}
-                    {% endif %}
-                  </small>
+                {% for line in show.gaps %}
+                  <small class="missing-text">{{ line }}</small>
                 {% endfor %}
+                {% if show.extras_count %}
+                  <small class="lib-extras">⚠️ {{ show.extras_count }} capítulo(s) tuyos tienen un número fuera de la lista oficial y no tapan huecos: revisa su numeración.</small>
+                {% endif %}
               </div>
             </article>
           {% endfor %}
@@ -156,6 +206,7 @@
         </div>
       </section>
     {% endif %}
+    </div>
   </div>
 
   <!-- Visor de póster grande: clic en cualquier póster lo abre, clic en cualquier lado lo cierra -->
@@ -234,7 +285,7 @@
   </style>
 
   <script>
-    // Filtros rápidos de sección (Todas / Pelis que faltan / Episodios / Ya las tienes / Próximos)
+    // Filtros rápidos de sección (Todas / Sin revisar / Pelis que faltan / Episodios / Ya las tienes / Próximos)
     document.addEventListener("click", function (ev) {
       var fbtn = ev.target.closest("[data-missing-filter]");
       if (fbtn) {

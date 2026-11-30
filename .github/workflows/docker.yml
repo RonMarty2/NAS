@@ -20,7 +20,8 @@ jobs:
 
       - name: Probar el reconocimiento de nombres (si falla, no se publica)
         run: |
-          pip install -r requirements.txt
+          # httpx solo lo usan las pruebas de pantallas (no va en la imagen)
+          pip install -r requirements.txt httpx==0.28.1
           python tests/test_reconocimiento.py
 
       - name: Iniciar sesión en GHCR

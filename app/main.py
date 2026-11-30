@@ -939,14 +939,13 @@ def catalog_search(request: Request, q: str = ""):
 @app.post("/catalog/series/check")
 def catalog_series_check(tmdb_id: int = Form(0)):
     """«Revisar ahora»: pide la lista de capítulos de una serie a TMDB."""
+    aviso = ""
     if tmdb_id:
         if not tmdb.configured():
-            catalog.set_status({"running": False,
-                                "message": "Falta la API key de TMDB: configúrala en Ajustes para revisar series."})
+            aviso = "&aviso=sin_clave"
         elif not catalog.fetch_series_detail(tmdb_id):
-            catalog.set_status({"running": False,
-                                "message": "No se pudo revisar esa serie en TMDB. Revisa la conexión y vuelve a intentarlo."})
-    return RedirectResponse(f"/catalog/series?tmdb_id={tmdb_id}", status_code=303)
+            aviso = "&aviso=sin_respuesta"
+    return RedirectResponse(f"/catalog/series?tmdb_id={tmdb_id}{aviso}", status_code=303)
 
 
 @app.get("/faltantes", response_class=HTMLResponse)
@@ -965,7 +964,7 @@ def missing_page(request: Request):
 
 
 @app.get("/catalog/series", response_class=HTMLResponse)
-def catalog_series_page(request: Request, tmdb_id: int = 0):
+def catalog_series_page(request: Request, tmdb_id: int = 0, aviso: str = ""):
     """Detalle de una serie: qué capítulos tienes y cuáles faltan, por temporada."""
     checking = _refresh_series_lists([tmdb_id]) if tmdb_id else 0
     show = catalog.series_episode_detail(tmdb_id)
@@ -978,6 +977,7 @@ def catalog_series_page(request: Request, tmdb_id: int = 0):
         **_base_context(),
         "show": show,
         "checking": checking,
+        "aviso": aviso,
     })
 
 

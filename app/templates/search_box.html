@@ -12,7 +12,6 @@
   (function () {
     var input = document.getElementById("libSearch");
     var box = document.getElementById("libResults");
-    var content = document.getElementById("libContent");
     if (!input || !box) return;
     var timer = null;
     var seq = 0;
@@ -21,6 +20,8 @@
       timer = setTimeout(function () {
         var q = input.value.trim();
         var mine = ++seq;
+        // El contenido va después de este script: se busca al escribir.
+        var content = document.getElementById("libContent");
         if (content) content.hidden = !!q;
         if (!q) { box.innerHTML = ""; return; }
         fetch("/catalog/search?q=" + encodeURIComponent(q), { cache: "no-store" })

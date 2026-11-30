@@ -152,6 +152,11 @@ def casos_catalogo(fallos):
     revisa(borrada == 1, f"(e) archivo movido y borrado cuenta como tenido: faltan={borrada} (debe ser 1; 0 si contara el borrado)")
     revisa(ausente == 1, f"(e) biblioteca ausente no cuenta como faltante: faltan={ausente} (debe ser 1)")
 
+    # Antes de mover: si ningún capítulo cae en la lista oficial, no se afirma «completa».
+    raros = [{"filename": "Serie Estreno - S01E99.mkv", "season": 1, "episode": 99}]
+    estado = catalog.pending_gaps(555003, raros, {})["status"]
+    revisa(estado == "sin_revisar", f"numeración fuera de lista antes de mover: {estado}")
+
     # (f) Pantallas: sin eventos de arranque (no usar "with").
     cliente = TestClient(app)
     for ruta, textos in [

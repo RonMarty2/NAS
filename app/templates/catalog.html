@@ -1,12 +1,48 @@
 {% extends "base.html" %}
+{% import "cards.html" as cards %}
 {% block content %}
+  {% set review_total = catalog.unmatched_total + library_dups|length %}
+  {% set album_empty = not catalog.series_list and not catalog.movies and not catalog.collections and not catalog.unmatched_total %}
   <div class="album-page">
-    <section class="album-hero">
-      <div class="album-title">
-        <span class="album-kicker">Catálogo</span>
-        <h1>Mi álbum</h1>
-        <p>Portadas, sagas, faltantes y lo que ya tienes guardado.</p>
+    <h1 class="lib-title">Mi álbum</h1>
+
+    {% include "search_box.html" %}
+    {% include "checking.html" %}
+
+    <div id="libContent"{% if results %} hidden{% endif %}>
+    {% if not catalog.tmdb_configured %}
+      <div class="target-warning target-warning-strong">
+        <strong>Falta TMDB</strong>
+        <span>Configura la API key de TMDB en Ajustes para que el catálogo pueda reconocer sagas y faltantes.</span>
       </div>
+    {% endif %}
+
+    <nav class="lib-tabs" aria-label="Secciones del catálogo">
+      {% for key, label, count in [
+          ('series', 'Series', catalog.series_list|length),
+          ('peliculas', 'Películas', catalog.movies|length),
+          ('sagas', 'Sagas', catalog.collections|length),
+          ('revisar', 'Por revisar', review_total),
+          ('descubrir', 'Descubrir', none),
+          ('carpetas', 'Carpetas', by_folder|length)] %}
+        <a class="lib-tab {{ 'active' if view == key }}" href="/catalog?view={{ key }}"{% if view == key %} aria-current="page"{% endif %}>
+          {{ label }}{% if count is not none %} <span class="lib-count {{ 'warn' if key == 'revisar' and count }}">{{ count }}</span>{% endif %}
+        </a>
+      {% endfor %}
+    </nav>
+
+    <details class="lib-maint" id="libMaint" {% if album_empty %}open{% endif %}>
+      <summary>⚙️ Mantenimiento</summary>
+
+      <section class="album-stats" aria-label="Resumen del álbum">
+        <div><strong>{{ catalog.owned_total }}</strong><span>en el álbum</span></div>
+        <div><strong>{{ catalog.imported_total }}</strong><span>desde tu biblioteca</span></div>
+        <div><strong>{{ catalog.collections|length }}</strong><span>sagas</span></div>
+        <div class="{{ 'stat-ok' if not catalog.unmatched_total else 'stat-warn' }}">
+          <strong>{{ catalog.unmatched_total }}</strong>
+          <span>{% if catalog.unmatched_total %}sin reconocer todavía{% else %}✅ todo reconocido{% endif %}</span>
+        </div>
+      </section>
 
       <div class="album-tools">
         <form method="post" action="/catalog/import" class="album-form">
@@ -34,539 +70,388 @@
           <button class="btn btn-secondary" type="submit" {% if catalog_running %}disabled{% endif %}>Actualizar datos</button>
         </form>
 
-        <form method="post" action="/catalog/probe" class="album-form album-form-small" title="Lee con ffprobe la resolución real (1080p/720p/4K), el idioma de las pistas de audio internas (Latino / Castellano / Inglés), subtítulos y duración.">
-          <input type="hidden" name="limit" value="120">
-          <button class="btn btn-secondary" type="submit" {% if catalog_running %}disabled{% endif %}>🔍 Analizar calidad e idiomas</button>
-        </form>
+        <div class="lib-maint-actions">
+          <form method="post" action="/catalog/probe" title="Lee con ffprobe la resolución real (1080p/720p/4K), el idioma de las pistas de audio internas (Latino / Castellano / Inglés), subtítulos y duración.">
+            <input type="hidden" name="limit" value="120">
+            <button class="btn btn-secondary" type="submit" {% if catalog_running %}disabled{% endif %}>🔍 Analizar calidad e idiomas</button>
+          </form>
 
-        <form method="post" action="/catalog/retry-unmatched" class="album-form album-form-small" title="Si algo nunca se reconoció (agotó sus intentos), esto le da una oportunidad más. Después pulsa 'Actualizar datos'.">
-          <button class="btn btn-secondary" type="submit" {% if catalog_running %}disabled{% endif %}>🔁 Reintentar lo que falló</button>
-        </form>
+          <form method="post" action="/catalog/retry-unmatched" title="Si algo nunca se reconoció (agotó sus intentos), esto le da una oportunidad más. Después pulsa 'Actualizar datos'.">
+            <button class="btn btn-secondary" type="submit" {% if catalog_running %}disabled{% endif %}>🔁 Reintentar lo que falló</button>
+          </form>
+
+          <form method="post" action="/catalog/refresh" title="Si borraste o moviste archivos fuera de la app (File Station), esto los quita de la vista sin repetir el escaneo completo">
+            <button class="btn btn-secondary" type="submit">🔄 Actualizar vista</button>
+          </form>
+        </div>
       </div>
-    </section>
+    </details>
 
-    {% if not catalog.tmdb_configured %}
-      <div class="target-warning target-warning-strong">
-        <strong>Falta TMDB</strong>
-        <span>Configura la API key de TMDB en Ajustes para que el catálogo pueda reconocer sagas y faltantes.</span>
-      </div>
-    {% endif %}
-
-    <section class="album-stats" aria-label="Resumen del álbum">
-      <div><strong>{{ catalog.owned_total }}</strong><span>en el álbum</span></div>
-      <div><strong>{{ catalog.imported_total }}</strong><span>desde tu biblioteca</span></div>
-      <div><strong>{{ catalog.collections|length }}</strong><span>sagas</span></div>
-      <div class="{{ 'stat-ok' if not catalog.unmatched_total else 'stat-warn' }}">
-        <strong>{{ catalog.unmatched_total }}</strong>
-        <span>{% if catalog.unmatched_total %}sin reconocer todavía{% else %}✅ todo reconocido{% endif %}</span>
-      </div>
-    </section>
-
-    <section class="album-search">
-      <label for="albumSearch">Buscar o filtrar en tu inventario</label>
-      <div class="album-search-row">
-        <input id="albumSearch" type="search" placeholder="Película, serie, saga, idioma (castellano, latino) o calidad (720p, 1080p)" autocomplete="off">
-        <a id="albumSearchClear" class="btn btn-secondary" href="/catalog">Limpiar</a>
-        <form method="post" action="/catalog/refresh" title="Si borraste o moviste archivos fuera de la app (File Station), esto los quita de la vista sin repetir el escaneo completo">
-          <button class="btn btn-secondary" type="submit">🔄 Actualizar vista</button>
-        </form>
-      </div>
-      <div class="ep-tech" style="margin-top:.55rem; gap:.45rem;">
-        <button type="button" class="btn btn-secondary btn-sm inv-filter active" data-inv-filter="all" onclick="setCatalogFilter('all', this)">Todas</button>
-        <button type="button" class="btn btn-secondary btn-sm inv-filter" data-inv-filter="castellano" onclick="setCatalogFilter('castellano', this)" title="Películas con audio en Castellano (España)">🇪🇸 En Castellano</button>
-        <button type="button" class="btn btn-secondary btn-sm inv-filter" data-inv-filter="no-latino" onclick="setCatalogFilter('no-latino', this)" title="Películas con idioma detectado que NO incluyen Latino">🌎 Sin audio Latino</button>
-        <button type="button" class="btn btn-secondary btn-sm inv-filter" data-inv-filter="low-res" onclick="setCatalogFilter('low-res', this)" title="Películas en 720p, 576p o 480p que podrías mejorar a 1080p/4K">📉 Calidad ≤720p (mejorable)</button>
-      </div>
-      <small id="albumSearchSummary"></small>
-    </section>
-
-    <div class="catalog-subtabs">
-      <button type="button" class="catalog-subtab active" data-catalog-tab="general" onclick="showCatalogTab('general')">General</button>
-      <button type="button" class="catalog-subtab" data-catalog-tab="folders" onclick="showCatalogTab('folders')">📁 Por carpeta{% if by_folder %} ({{ by_folder|length }}){% endif %}</button>
-    </div>
-
-    <div id="catalogTabGeneral" class="catalog-tab-panel">
-
-    {% if catalog.unmatched_total %}
-      <section class="album-section" data-album-section>
-        <div class="album-section-head">
-          <h2>⚠️ Sin reconocer ({{ catalog.unmatched_total }})</h2>
-          <span>{% if catalog.unmatched_total > catalog.unmatched|length %}mostrando {{ catalog.unmatched|length }} de {{ catalog.unmatched_total }} · {% endif %}pulsa "Actualizar datos" para intentar reconocerlas automáticamente, o corrígelas a mano</span>
-        </div>
-        <div class="unmatched-list">
-          {% for row in catalog.unmatched %}
-            <div class="unmatched-row" data-album-card>
-              <div class="unmatched-row-info">
-                <strong>{{ row.title }}{% if row.episode_count %} · {{ row.episode_count }} episodio(s){% endif %}</strong>
-                <small>{{ row.path }}</small>
-              </div>
-              <a class="btn btn-secondary" href="/catalog/fix?path={{ row.path|urlencode }}&media_type={{ row.media_type }}">✏️ Buscar y corregir</a>
-            </div>
-          {% endfor %}
-        </div>
-      </section>
-    {% else %}
-      <div class="target-info">
-        <strong>✅ Todo reconocido</strong>
-        <span>No queda ninguna película o serie importada sin identificar en TMDB.</span>
-      </div>
-    {% endif %}
-
-    {% if library_dups %}
-      <section class="album-section" data-album-section>
-        <div class="album-section-head">
-          <h2>⚖️ Duplicados en tu biblioteca</h2>
-          <span>{{ library_dups|length }} película(s) con más de una copia · comparadas con ffprobe (calidad, idioma, escenas extra y salud)</span>
-        </div>
-        <div class="dup-list">
-          {% for dup in library_dups %}
-            <article class="dup-card" data-album-card data-search="{{ dup.title }} {{ dup.year or '' }}">
-              <div class="dup-poster">
-                {% if dup.poster_url %}<img src="{{ dup.poster_url }}" alt="" loading="lazy">{% else %}<div class="album-poster-empty">Sin imagen</div>{% endif %}
-              </div>
-              <div class="dup-body">
-                <h3>{{ dup.title }}{% if dup.year %} ({{ dup.year }}){% endif %} <span class="album-chip warn">{{ dup.count }} copias</span></h3>
-                {% for copy in dup.copies %}
-                  <div class="dup-copy" style="{% if copy.recommended %}border-left: 3px solid var(--ok); padding-left: .6rem;{% endif %}">
-                    <div class="dup-copy-info">
-                      <div>
-                        <strong>{{ copy.filename }}</strong>
-                        {% if copy.recommended %}
-                          <span class="album-chip ok">🏆 Recomendada (definitiva)</span>
-                        {% endif %}
-                        {% if copy.readable is sameas false %}
-                          <span class="album-chip warn">⚠️ Dañado / Ilegible</span>
-                        {% endif %}
-                      </div>
-                      <small>{{ copy.folder }}</small>
-                      <small>
-                        <strong>Peso:</strong> {{ copy.size_h }}
-                        {% if copy.quality %} · <strong>Calidad:</strong> {{ copy.quality }}{% endif %}
-                        {% if copy.video_codec %} ({{ copy.video_codec }}{% if copy.bitrate_h %} · {{ copy.bitrate_h }}{% endif %}){% endif %}
-                        {% if copy.duration_h %} · <strong>Duración:</strong> ⏱️ {{ copy.duration_h }}{% endif %}
-                      </small>
-                      <small>
-                        {% if copy.langs %}<strong>Audio:</strong> {{ copy.langs }}{% else %}<strong>Audio:</strong> Sin especificar{% endif %}
-                        {% if copy.subs %} · <strong>Subs:</strong> {{ copy.subs }}{% endif %}
-                      </small>
-                      {% if copy.audio_tracks %}
-                        <small style="opacity:.85;">Pistas: {{ copy.audio_tracks }}</small>
-                      {% endif %}
-                      {% for note in copy.notes %}
-                        <small style="color: var(--warn); font-weight: 600;">{{ note }}</small>
-                      {% endfor %}
-                    </div>
-                    <form method="post" action="/catalog/delete-file" onsubmit="return confirm('¿Borrar esta copia del disco?\n\n{{ copy.path }}\n\nEsta acción no se puede deshacer.');">
-                      <input type="hidden" name="path" value="{{ copy.path }}">
-                      <button type="submit" class="btn btn-danger">🗑️ Borrar esta</button>
-                    </form>
-                  </div>
-                {% endfor %}
-              </div>
-            </article>
-          {% endfor %}
-        </div>
-      </section>
-    {% endif %}
-
-    {% if catalog.collections %}
-      <section class="album-section" data-album-section id="sagasSection">
-        <div class="album-section-head">
-          <h2>Sagas</h2>
-          <span>{{ catalog.collections|length }} colecciones</span>
-          <button type="button" class="btn btn-secondary album-only-missing" onclick="toggleOnlyMissing(this)">Ver solo las que faltan</button>
-        </div>
-        <div class="album-saga-grid">
-          {% for saga in catalog.collections %}
-            <article class="album-saga" data-album-card
-                     data-search="{{ saga.name }} {% for part in saga.parts %} {{ part.title }} {{ part.year or '' }} {{ part.release_date or '' }} {{ part.langs or '' }} {{ part.quality or '' }}{% endfor %}">
-              <div class="album-saga-cover">
-                {% if saga.poster_url %}
-                  <img src="{{ saga.poster_url }}" alt="">
-                {% else %}
-                  <div class="album-poster-empty">Sin imagen</div>
-                {% endif %}
-              </div>
-              <div class="album-saga-info">
-                <div class="album-saga-top">
-                  <div>
-                    <h3>{{ saga.name }}</h3>
-                    <p>{{ saga.owned_count }} de {{ saga.total_count }} en tu biblioteca · {{ 'saga ampliada' if saga.custom else 'colección TMDB' }}</p>
-                  </div>
-                  {% if saga.missing_count %}
-                    <span class="album-chip warn">Faltan {{ saga.missing_count }}</span>
-                  {% else %}
-                    <span class="album-chip ok">{{ 'Completa ampliada' if saga.custom else 'Completa TMDB' }}</span>
-                  {% endif %}
-                </div>
-                <div class="album-progress"><span style="width: {{ (saga.owned_count / saga.total_count * 100) if saga.total_count else 0 }}%"></span></div>
-                <div class="album-parts">
-                  {% for part in saga.parts %}
-                    <div class="album-part {{ 'owned' if part.owned else 'missing' }}">
-                      {% if part.poster_url %}
-                        <img src="{{ part.poster_url }}" alt="">
-                      {% else %}
-                        <div class="album-tiny-empty"></div>
-                      {% endif %}
-                      <div>
-                        <strong>{{ loop.index }}. {{ part.title }}</strong>
-                        <small>{% if part.release_date %}{{ part.release_date }}{% elif part.year %}{{ part.year }}{% else %}Sin fecha{% endif %}</small>
-                        {% if part.owned %}
-                          <span>La tienes{% if part.langs %} · {{ part.langs }}{% endif %}{% if part.quality %} · {{ part.quality }}{% endif %}{% if part.duration_h %} · ⏱️ {{ part.duration_h }}{% endif %}{% if part.size_h %} · {{ part.size_h }}{% endif %}</span>
-                        {% else %}
-                          <span class="missing-text">Falta</span>
-                        {% endif %}
-                      </div>
-                    </div>
-                  {% endfor %}
-                </div>
-              </div>
-            </article>
-          {% endfor %}
-        </div>
-      </section>
-    {% endif %}
-
-    {% if catalog.standalone %}
-      <section class="album-section" data-album-section>
-        <div class="album-section-head">
-          <h2>Películas</h2>
-          <span>{{ catalog.standalone|length }} sin saga detectada</span>
-        </div>
-        <div class="album-movie-grid">
-          {% for movie in catalog.standalone %}
-            <article class="album-movie" data-album-card
-                     data-langs="{{ movie.langs or '' }}" data-quality="{{ movie.quality or '' }}"
-                     data-search="{{ movie.title }} {{ movie.year or '' }} {{ movie.langs or '' }} {{ movie.quality or '' }}">
-              <div class="album-movie-poster">
-                {% if movie.poster_url %}
-                  <img src="{{ movie.poster_url }}" alt="">
-                {% else %}
-                  <div class="album-poster-empty">Sin imagen</div>
-                {% endif %}
-              </div>
-              <strong>{{ movie.title }}</strong>
-              <small>
-                {{ movie.year or "" }}
-                {% if movie.quality %} · {{ movie.quality }}{% endif %}
-                {% if movie.langs %} · {{ movie.langs }}{% endif %}
-                {% if movie.duration_h %} · {{ movie.duration_h }}{% endif %}
-                {% if movie.size_h %} · {{ movie.size_h }}{% endif %}
-              </small>
-            </article>
-          {% endfor %}
-        </div>
-      </section>
-    {% endif %}
-
-    {% if catalog.series_progress %}
-      <section class="album-section" data-album-section id="seriesSection">
-        <div class="album-section-head">
-          <h2>Series</h2>
-          <span>{{ catalog.series_progress|length }} reconocida(s){% if catalog.series_uncached %} · {{ catalog.series_uncached }} por completar (pulsa Actualizar datos){% endif %}</span>
-          <button type="button" class="btn btn-secondary album-only-missing" onclick="toggleOnlyMissingSeries(this)">Ver solo las que faltan</button>
-        </div>
-        <div class="album-saga-grid">
-          {% for show in catalog.series_progress %}
-            <article class="album-saga" data-album-card
-                     data-search="{{ show.title }} {{ show.year or '' }} {% for season in show.seasons %} {{ season.name }}{% endfor %}">
-              <div class="album-saga-cover">
-                {% if show.poster_url %}
-                  <img src="{{ show.poster_url }}" alt="">
-                {% else %}
-                  <div class="album-poster-empty">Sin imagen</div>
-                {% endif %}
-              </div>
-              <div class="album-saga-info">
-                <div class="album-saga-top">
-                  <div>
-                    <h3><a href="/catalog/series?tmdb_id={{ show.tmdb_id }}" style="color:inherit;">{{ show.title }}{% if show.year %} ({{ show.year }}){% endif %}</a></h3>
-                    <p>{{ show.owned_total }} de {{ show.expected_total }} episodios · <a href="/catalog/series?tmdb_id={{ show.tmdb_id }}">Ver capítulos</a></p>
-                  </div>
-                  {% if show.missing_total %}
-                    <span class="album-chip warn">Faltan {{ show.missing_total }}</span>
-                  {% else %}
-                    <span class="album-chip ok">Completa</span>
-                  {% endif %}
-                </div>
-                <div class="album-progress"><span style="width: {{ (show.owned_total / show.expected_total * 100) if show.expected_total else 0 }}%"></span></div>
-                <div class="season-list">
-                  {% for season in show.seasons %}
-                    <div class="season-row {{ 'owned' if season.complete else ('missing' if season.owned_count == 0 else 'partial') }}">
-                      <div class="season-row-head">
-                        <strong>{{ season.name }}</strong>
-                        <span>{{ season.owned_count }}/{{ season.total_count }}</span>
-                      </div>
-                      {% if season.missing_episodes %}
-                        {% if season.owned_count == 0 %}
-                          <small class="missing-text">Te falta la temporada completa ({{ season.total_count }} episodios)</small>
-                        {% else %}
-                          <small class="missing-text">Faltan episodios: {{ season.missing_episodes[:15]|join(", ") }}{% if season.missing_episodes|length > 15 %} … y {{ season.missing_episodes|length - 15 }} más{% endif %}</small>
-                        {% endif %}
-                      {% elif season.total_count %}
-                        <small>Completa</small>
-                      {% endif %}
-                    </div>
-                  {% endfor %}
-                </div>
-              </div>
-            </article>
-          {% endfor %}
-        </div>
-      </section>
-    {% endif %}
-
-    {% if catalog.series %}
-      <section class="album-section" data-album-section>
-        <div class="album-section-head">
-          <h2>Series por reconocer</h2>
-          <span>{{ catalog.series|length }} sin datos de TMDB todavía</span>
-        </div>
-        <div class="album-movie-grid">
-          {% for show in catalog.series %}
-            <article class="album-movie" data-album-card
-                     data-search="{{ show.title }} {{ show.year or '' }}">
-              <div class="album-movie-poster">
-                {% if show.poster_url %}
-                  <img src="{{ show.poster_url }}" alt="">
-                {% else %}
-                  <div class="album-poster-empty">Serie</div>
-                {% endif %}
-              </div>
-              <strong>{{ show.title }}</strong>
-              <small>{% if show.year %}{{ show.year }}{% endif %}{% if show.langs %} · {{ show.langs }}{% endif %}</small>
-              {% if show.path %}
-                <a class="fix-link" href="/catalog/fix?path={{ show.path|urlencode }}&media_type=series">✏️ Corregir</a>
-              {% endif %}
-            </article>
-          {% endfor %}
-        </div>
-      </section>
-    {% endif %}
-
-    {% if discover and discover.groups %}
-      {% for group in discover.groups %}
-        <section class="album-section" data-album-section>
-          <div class="album-section-head">
-            <h2>Descubre · {{ group.name }}</h2>
-          </div>
-          {% for sec in group.sections %}
-            <div class="discover-row">
-              <div class="discover-row-head">
-                <h3>{{ sec.title }}</h3>
-                <span>{% if sec.missing_count %}te faltan {{ sec.missing_count }}{% else %}las tienes todas{% endif %}</span>
-              </div>
-              <div class="album-movie-grid discover-grid">
-                {% for movie in sec.movies %}
-                  <article class="album-movie {{ 'owned' if movie.owned else 'missing' }}" data-album-card
-                           data-search="{{ movie.title }} {{ movie.year or '' }} {{ group.name }} {{ sec.title }}">
-                    <div class="album-movie-poster">
-                      {% if movie.poster_url %}
-                        <img src="{{ movie.poster_url }}" alt="" loading="lazy">
-                      {% else %}
-                        <div class="album-poster-empty">Sin imagen</div>
-                      {% endif %}
-                      <span class="discover-badge {{ 'ok' if movie.owned else 'warn' }}">{{ 'La tienes' if movie.owned else 'Falta' }}</span>
-                    </div>
-                    <strong>{{ movie.title }}</strong>
-                    <small>{{ movie.year or "" }}</small>
-                  </article>
-                {% endfor %}
-              </div>
-            </div>
-          {% endfor %}
-        </section>
-      {% endfor %}
-    {% endif %}
-
-    {% if catalog.companies %}
-      <section class="album-section">
-        <div class="album-section-head">
-          <h2>Compañías</h2>
-          <span>Según tu biblioteca</span>
-        </div>
-        <div class="album-company-grid">
-          {% for company in catalog.companies %}
-            <div class="album-company">
-              {% if company.logo_url %}<img src="{{ company.logo_url }}" alt="">{% endif %}
-              <span>{{ company.name }}</span>
-              <small>{{ company.count }}</small>
-            </div>
-          {% endfor %}
-        </div>
-      </section>
-    {% endif %}
-
-    {% if not catalog.collections and not catalog.standalone and not catalog.series %}
+    {% if album_empty %}
       <section class="album-empty">
         <h2>Tu álbum está vacío</h2>
-        <p>Pulsa <strong>Traer lo que ya tengo</strong> para cargar las películas que ya están en el NAS.</p>
+        <p>Pulsa <strong>Traer lo que ya tengo</strong> (en Mantenimiento) para cargar las películas que ya están en el NAS.</p>
       </section>
     {% endif %}
 
-    </div>
-    <div id="catalogTabFolders" class="catalog-tab-panel" hidden>
-    {% if catalog_running %}
-      <div class="target-warning">
-        <strong>Importación en curso</strong>
-        <span>Mientras escanea, los conteos por carpeta pueden verse incompletos (archivos que aún no ha vuelto a revisar en esta pasada). Espera a que termine y, si algo sigue faltando, pulsa "Actualizar vista".</span>
-      </div>
-    {% endif %}
+    {% if view == 'series' %}
+      {% if catalog.series_list %}
+        <div class="lib-filters" role="group" aria-label="Filtrar series">
+          <button type="button" class="btn btn-primary btn-sm lib-filter" data-lib-filter="all" aria-pressed="true">Todas</button>
+          <button type="button" class="btn btn-secondary btn-sm lib-filter" data-lib-filter="incompletas" aria-pressed="false">Incompletas ({{ catalog.series_list|selectattr('status', 'equalto', 'faltan')|list|length }})</button>
+          <button type="button" class="btn btn-secondary btn-sm lib-filter" data-lib-filter="sin-revisar" aria-pressed="false" title="Series sin lista de capítulos o sin reconocer">Sin revisar ({{ catalog.series_list|selectattr('status', 'in', ['sin_revisar', 'sin_reconocer'])|list|length }})</button>
+          <small class="lib-summary" id="libFilterSummary" aria-live="polite"></small>
+        </div>
+        <div class="lib-grid" id="libList">
+          {% for s in catalog.series_list %}{{ cards.series(s) }}{% endfor %}
+        </div>
+      {% elif not album_empty %}
+        <section class="album-empty">
+          <h2>No hay series en tu álbum</h2>
+          <p>Importa tu carpeta de series desde <strong>Mantenimiento</strong>.</p>
+        </section>
+      {% endif %}
 
-    {% if by_folder %}
-      <div class="folder-picker">
-        <label for="folderPicker">Ver carpeta</label>
-        <select id="folderPicker" onchange="showFolder(this.value)">
-          {% for folder in by_folder %}
-            <option value="folder-{{ loop.index0 }}">📁 {{ folder.name }} ({{ folder.count }})</option>
-          {% endfor %}
-        </select>
-      </div>
-      {% for folder in by_folder %}
-        <section class="album-section" data-album-section data-folder-panel id="folder-{{ loop.index0 }}" {% if not loop.first %}hidden{% endif %}>
+    {% elif view == 'peliculas' %}
+      {% if catalog.movies %}
+        <div class="lib-filters" role="group" aria-label="Filtrar películas">
+          <button type="button" class="btn btn-primary btn-sm lib-filter" data-lib-filter="all" aria-pressed="true">Todas</button>
+          <button type="button" class="btn btn-secondary btn-sm lib-filter" data-lib-filter="castellano" aria-pressed="false" title="Películas con audio en Castellano (España)">🇪🇸 En Castellano</button>
+          <button type="button" class="btn btn-secondary btn-sm lib-filter" data-lib-filter="no-latino" aria-pressed="false" title="Películas con idioma detectado que NO incluyen Latino">🌎 Sin audio Latino</button>
+          <button type="button" class="btn btn-secondary btn-sm lib-filter" data-lib-filter="low-res" aria-pressed="false" title="Películas en 720p, 576p o 480p que podrías mejorar a 1080p/4K">📉 Calidad ≤720p (mejorable)</button>
+          <small class="lib-summary" id="libFilterSummary" aria-live="polite"></small>
+        </div>
+        <div class="lib-grid" id="libList">
+          {% for m in catalog.movies %}{{ cards.movie(m) }}{% endfor %}
+        </div>
+      {% elif not album_empty %}
+        <section class="album-empty">
+          <h2>No hay películas en tu álbum</h2>
+          <p>Importa tu carpeta de películas desde <strong>Mantenimiento</strong>.</p>
+        </section>
+      {% endif %}
+
+    {% elif view == 'sagas' %}
+      {% if catalog.collections %}
+        <section class="album-section" id="sagasSection">
           <div class="album-section-head">
-            <h2>📁 {{ folder.name }}</h2>
-            <span>{{ folder.count }} título(s) · {{ folder.root }}</span>
+            <h2>Sagas</h2>
+            <span>{{ catalog.collections|length }} colecciones</span>
+            <button type="button" class="btn btn-secondary album-only-missing" onclick="toggleOnlyMissing(this)">Ver solo las que faltan</button>
           </div>
-          <div class="album-movie-grid">
-            {% for movie in folder['items'] %}
-              <article class="album-movie" data-album-card
-                       data-langs="{{ movie.langs or '' }}" data-quality="{{ movie.quality or '' }}"
-                       data-search="{{ movie.title }} {{ movie.year or '' }} {{ folder.name }} {{ folder.root }} {{ movie.langs or '' }} {{ movie.quality or '' }}">
-                <div class="album-movie-poster">
-                  {% if movie.poster_url %}
-                    <img src="{{ movie.poster_url }}" alt="" loading="lazy">
+          <div class="album-saga-grid">
+            {% for saga in catalog.collections %}
+              <article class="album-saga">
+                <div class="album-saga-cover">
+                  {% if saga.poster_url %}
+                    <img src="{{ saga.poster_url }}" alt="" loading="lazy" decoding="async">
                   {% else %}
                     <div class="album-poster-empty">Sin imagen</div>
                   {% endif %}
                 </div>
-                <strong>{{ movie.title }}</strong>
-                <small>
-                  {% if movie.episode_count %}{{ movie.episode_count }} episodio(s){% elif movie.year %}{{ movie.year }}{% endif %}
-                  {% if movie.quality %} · {{ movie.quality }}{% endif %}
-                  {% if movie.langs %} · {{ movie.langs }}{% endif %}
-                  {% if movie.duration_h %} · {{ movie.duration_h }}{% endif %}
-                  {% if movie.size_h %} · {{ movie.size_h }}{% endif %}
-                </small>
-                {% if movie.media_type == "series" and movie.tmdb_id %}
-                  <a class="fix-link" href="/catalog/series?tmdb_id={{ movie.tmdb_id }}">📺 Ver capítulos</a>
-                {% endif %}
-                {% if movie.path %}
-                  <a class="fix-link" href="/catalog/fix?path={{ movie.path|urlencode }}&media_type={{ movie.media_type }}">✏️ Corregir</a>
-                {% endif %}
+                <div class="album-saga-info">
+                  <div class="album-saga-top">
+                    <div>
+                      <h3>{{ saga.name }}</h3>
+                      <p>{{ saga.owned_count }} de {{ saga.total_count }} en tu biblioteca · {{ 'saga ampliada' if saga.custom else 'colección TMDB' }}</p>
+                    </div>
+                    {% if saga.missing_count %}
+                      <span class="album-chip warn">Faltan {{ saga.missing_count }}</span>
+                    {% else %}
+                      <span class="album-chip ok">{{ 'Completa ampliada' if saga.custom else 'Completa TMDB' }}</span>
+                    {% endif %}
+                  </div>
+                  <div class="album-progress"><span style="width: {{ (saga.owned_count / saga.total_count * 100) if saga.total_count else 0 }}%"></span></div>
+                  <div class="album-parts">
+                    {% for part in saga.parts %}
+                      <div class="album-part {{ 'owned' if part.owned else 'missing' }}">
+                        {% if part.poster_url %}
+                          <img src="{{ part.poster_url }}" alt="" loading="lazy" decoding="async">
+                        {% else %}
+                          <div class="album-tiny-empty"></div>
+                        {% endif %}
+                        <div>
+                          <strong>{{ loop.index }}. {{ part.title }}</strong>
+                          <small>{% if part.release_date %}{{ part.release_date }}{% elif part.year %}{{ part.year }}{% else %}Sin fecha{% endif %}</small>
+                          {% if part.owned %}
+                            <span>La tienes{% if part.langs %} · {{ part.langs }}{% endif %}{% if part.quality %} · {{ part.quality }}{% endif %}{% if part.duration_h %} · ⏱️ {{ part.duration_h }}{% endif %}{% if part.size_h %} · {{ part.size_h }}{% endif %}</span>
+                          {% else %}
+                            <span class="missing-text">Falta</span>
+                          {% endif %}
+                        </div>
+                      </div>
+                    {% endfor %}
+                  </div>
+                </div>
               </article>
             {% endfor %}
           </div>
         </section>
-      {% endfor %}
-    {% else %}
-      <section class="album-empty">
-        <h2>Aún no hay carpetas escaneadas</h2>
-        <p>Cuando escanees una biblioteca (arriba, "Traer lo que ya tengo"), aparecerá aquí como su propia sección.</p>
+      {% elif not album_empty %}
+        <section class="album-empty">
+          <h2>Sagas: todavía no hay ninguna</h2>
+          <p>Pulsa <strong>Actualizar datos</strong> en Mantenimiento para detectarlas.</p>
+        </section>
+      {% endif %}
+
+    {% elif view == 'revisar' %}
+      {% if catalog.unmatched_total %}
+        <section class="album-section">
+          <div class="album-section-head">
+            <h2>⚠️ Sin reconocer ({{ catalog.unmatched_total }})</h2>
+            <span>{% if catalog.unmatched_total > catalog.unmatched|length %}mostrando {{ catalog.unmatched|length }} de {{ catalog.unmatched_total }} · {% endif %}pulsa "Actualizar datos" (en Mantenimiento) para intentar reconocerlas automáticamente, o corrígelas a mano</span>
+          </div>
+          <div class="unmatched-list">
+            {% for row in catalog.unmatched %}
+              <div class="unmatched-row">
+                <div class="unmatched-row-info">
+                  <strong>{{ row.title }}{% if row.episode_count %} · {{ row.episode_count }} episodio(s){% endif %}</strong>
+                  <small>{{ row.path }}</small>
+                </div>
+                <a class="btn btn-secondary" href="/catalog/fix?path={{ row.path|urlencode }}&media_type={{ row.media_type }}">✏️ Buscar y corregir</a>
+              </div>
+            {% endfor %}
+          </div>
+        </section>
+      {% else %}
+        <div class="target-info">
+          <strong>✅ Todo reconocido</strong>
+          <span>No queda ninguna película o serie importada sin identificar en TMDB.</span>
+        </div>
+      {% endif %}
+
+      {% if library_dups %}
+        <section class="album-section">
+          <div class="album-section-head">
+            <h2>⚖️ Duplicados en tu biblioteca</h2>
+            <span>{{ library_dups|length }} película(s) con más de una copia · comparadas con ffprobe (calidad, idioma, escenas extra y salud)</span>
+          </div>
+          <div class="dup-list">
+            {% for dup in library_dups %}
+              <article class="dup-card">
+                <div class="dup-poster">
+                  {% if dup.poster_url %}<img src="{{ dup.poster_url }}" alt="" loading="lazy">{% else %}<div class="album-poster-empty">Sin imagen</div>{% endif %}
+                </div>
+                <div class="dup-body">
+                  <h3>{{ dup.title }}{% if dup.year %} ({{ dup.year }}){% endif %} <span class="album-chip warn">{{ dup.count }} copias</span></h3>
+                  {% for copy in dup.copies %}
+                    <div class="dup-copy" style="{% if copy.recommended %}border-left: 3px solid var(--ok); padding-left: .6rem;{% endif %}">
+                      <div class="dup-copy-info">
+                        <div>
+                          <strong>{{ copy.filename }}</strong>
+                          {% if copy.recommended %}
+                            <span class="album-chip ok">🏆 Recomendada (definitiva)</span>
+                          {% endif %}
+                          {% if copy.readable is sameas false %}
+                            <span class="album-chip warn">⚠️ Dañado / Ilegible</span>
+                          {% endif %}
+                        </div>
+                        <small>{{ copy.folder }}</small>
+                        <small>
+                          <strong>Peso:</strong> {{ copy.size_h }}
+                          {% if copy.quality %} · <strong>Calidad:</strong> {{ copy.quality }}{% endif %}
+                          {% if copy.video_codec %} ({{ copy.video_codec }}{% if copy.bitrate_h %} · {{ copy.bitrate_h }}{% endif %}){% endif %}
+                          {% if copy.duration_h %} · <strong>Duración:</strong> ⏱️ {{ copy.duration_h }}{% endif %}
+                        </small>
+                        <small>
+                          {% if copy.langs %}<strong>Audio:</strong> {{ copy.langs }}{% else %}<strong>Audio:</strong> Sin especificar{% endif %}
+                          {% if copy.subs %} · <strong>Subs:</strong> {{ copy.subs }}{% endif %}
+                        </small>
+                        {% if copy.audio_tracks %}
+                          <small style="opacity:.85;">Pistas: {{ copy.audio_tracks }}</small>
+                        {% endif %}
+                        {% for note in copy.notes %}
+                          <small style="color: var(--warn); font-weight: 600;">{{ note }}</small>
+                        {% endfor %}
+                      </div>
+                      {# La ruta va con tojson: un apóstrofo en el nombre rompía el confirm() y borraba sin preguntar. #}
+                      <form method="post" action="/catalog/delete-file" onsubmit='return confirm("¿Borrar esta copia del disco?\n\n" + {{ copy.path|tojson }} + "\n\nEsta acción no se puede deshacer.");'>
+                        <input type="hidden" name="path" value="{{ copy.path }}">
+                        <button type="submit" class="btn btn-danger">🗑️ Borrar esta</button>
+                      </form>
+                    </div>
+                  {% endfor %}
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
+    {% elif view == 'descubrir' %}
+      {% if discover and discover.groups %}
+        {% for group in discover.groups %}
+          <section class="album-section">
+            <div class="album-section-head">
+              <h2>Descubre · {{ group.name }}</h2>
+            </div>
+            {% for sec in group.sections %}
+              <div class="discover-row">
+                <div class="discover-row-head">
+                  <h3>{{ sec.title }}</h3>
+                  <span>{% if sec.missing_count %}te faltan {{ sec.missing_count }}{% else %}las tienes todas{% endif %}</span>
+                </div>
+                <div class="album-movie-grid discover-grid">
+                  {% for movie in sec.movies %}
+                    <article class="album-movie {{ 'owned' if movie.owned else 'missing' }}">
+                      <div class="album-movie-poster">
+                        {% if movie.poster_url %}
+                          <img src="{{ movie.poster_url }}" alt="" loading="lazy">
+                        {% else %}
+                          <div class="album-poster-empty">Sin imagen</div>
+                        {% endif %}
+                        <span class="discover-badge {{ 'ok' if movie.owned else 'warn' }}">{{ 'La tienes' if movie.owned else 'Falta' }}</span>
+                      </div>
+                      <strong>{{ movie.title }}</strong>
+                      <small>{{ movie.year or "" }}</small>
+                    </article>
+                  {% endfor %}
+                </div>
+              </div>
+            {% endfor %}
+          </section>
+        {% endfor %}
+      {% else %}
+        <section class="album-empty">
+          <h2>Descubrir: todavía no hay listas</h2>
+          <p>Pulsa <strong>Actualizar datos</strong> en Mantenimiento para traerlas de TMDB.</p>
+        </section>
+      {% endif %}
+
+      {% if catalog.companies %}
+        <section class="album-section">
+          <div class="album-section-head">
+            <h2>Compañías</h2>
+            <span>Según tu biblioteca</span>
+          </div>
+          <div class="album-company-grid">
+            {% for company in catalog.companies %}
+              <div class="album-company">
+                {% if company.logo_url %}<img src="{{ company.logo_url }}" alt="" loading="lazy">{% endif %}
+                <span>{{ company.name }}</span>
+                <small>{{ company.count }}</small>
+              </div>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
+    {% elif view == 'carpetas' %}
+      {% if catalog_running %}
+        <div class="target-warning">
+          <strong>Importación en curso</strong>
+          <span>Mientras escanea, los conteos por carpeta pueden verse incompletos (archivos que aún no ha vuelto a revisar en esta pasada). Espera a que termine y, si algo sigue faltando, pulsa "Actualizar vista".</span>
+        </div>
+      {% endif %}
+
+      {% if by_folder %}
+        <div class="folder-picker">
+          <label for="folderPicker">Ver carpeta</label>
+          <select id="folderPicker" onchange="showFolder(this.value)">
+            {% for folder in by_folder %}
+              <option value="folder-{{ loop.index0 }}">📁 {{ folder.name }} ({{ folder.count }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% for folder in by_folder %}
+          <section class="album-section" data-folder-panel id="folder-{{ loop.index0 }}" {% if not loop.first %}hidden{% endif %}>
+            <div class="album-section-head">
+              <h2>📁 {{ folder.name }}</h2>
+              <span>{{ folder.count }} título(s) · {{ folder.root }}</span>
+            </div>
+            <div class="album-movie-grid">
+              {% for movie in folder['items'] %}
+                <article class="album-movie">
+                  <div class="album-movie-poster">
+                    {% if movie.poster_url %}
+                      <img src="{{ movie.poster_url }}" alt="" loading="lazy">
+                    {% else %}
+                      <div class="album-poster-empty">Sin imagen</div>
+                    {% endif %}
+                  </div>
+                  <strong>{{ movie.title }}</strong>
+                  <small>
+                    {% if movie.episode_count %}{{ movie.episode_count }} episodio(s){% elif movie.year %}{{ movie.year }}{% endif %}
+                    {% if movie.quality %} · {{ movie.quality }}{% endif %}
+                    {% if movie.langs %} · {{ movie.langs }}{% endif %}
+                    {% if movie.duration_h %} · {{ movie.duration_h }}{% endif %}
+                    {% if movie.size_h %} · {{ movie.size_h }}{% endif %}
+                  </small>
+                  {% if movie.media_type == "series" and movie.tmdb_id %}
+                    <a class="fix-link" href="/catalog/series?tmdb_id={{ movie.tmdb_id }}">📺 Ver capítulos</a>
+                  {% endif %}
+                  {% if movie.path %}
+                    <a class="fix-link" href="/catalog/fix?path={{ movie.path|urlencode }}&media_type={{ movie.media_type }}">✏️ Corregir</a>
+                  {% endif %}
+                </article>
+              {% endfor %}
+            </div>
+          </section>
+        {% endfor %}
+      {% else %}
+        <section class="album-empty">
+          <h2>Aún no hay carpetas escaneadas</h2>
+          <p>Cuando escanees una biblioteca ("Traer lo que ya tengo", en Mantenimiento), aparecerá aquí como su propia sección.</p>
+        </section>
+      {% endif %}
+    {% endif %}
+
+    {% if view in ('series', 'peliculas') %}
+      <section class="album-empty" id="libFilterEmpty" hidden>
+        <h2>Nada con ese filtro</h2>
+        <p>{% if view == 'peliculas' %}Si aún no se leyeron las pistas de audio, pulsa <strong>🔍 Analizar calidad e idiomas</strong> en Mantenimiento.{% else %}Elige «Todas» para ver todas tus series.{% endif %}</p>
       </section>
     {% endif %}
     </div>
-
-    <section id="albumSearchEmpty" class="album-empty album-empty-search" hidden>
-      <h2>No aparece en tu álbum</h2>
-      <p>Prueba con otro nombre, pulsa <strong>🔍 Analizar calidad e idiomas</strong> arriba si aún no se han leído las pistas de audio, o revisa si falta importar esa carpeta.</p>
-    </section>
   </div>
 
+  {% if view in ('series', 'peliculas') %}
   <script>
-    var currentInvFilter = "all";
-    var applyAlbumSearchGlobal = null;
-
-    function setCatalogFilter(mode, btn) {
-      currentInvFilter = mode || "all";
-      document.querySelectorAll(".inv-filter").forEach(function (b) {
-        b.classList.toggle("active", b === btn);
-        b.classList.toggle("btn-primary", b === btn);
-        b.classList.toggle("btn-secondary", b !== btn);
-      });
-      if (applyAlbumSearchGlobal) applyAlbumSearchGlobal(false);
-    }
-
+    // Filtros de la pestaña abierta. Solo tocan #libList, no los resultados del buscador.
     (function () {
-      var input = document.getElementById("albumSearch");
-      if (!input) return;
-      var cards = Array.prototype.slice.call(document.querySelectorAll("[data-album-card]"));
-      // Los paneles de "por carpeta" (data-folder-panel) NO se ocultan por
-      // busqueda: su visibilidad la controla el desplegable de carpeta.
-      var sections = Array.prototype.slice.call(document.querySelectorAll("[data-album-section]:not([data-folder-panel])"));
-      var empty = document.getElementById("albumSearchEmpty");
-      var summary = document.getElementById("albumSearchSummary");
-      var clear = document.getElementById("albumSearchClear");
-      var params = new URLSearchParams(window.location.search);
+      var list = document.getElementById("libList");
+      if (!list) return;
+      var buttons = Array.prototype.slice.call(document.querySelectorAll("[data-lib-filter]"));
+      var cards = Array.prototype.slice.call(list.querySelectorAll("[data-card]"));
+      var empty = document.getElementById("libFilterEmpty");
+      var summary = document.getElementById("libFilterSummary");
 
-      function normalize(text) {
-        return (text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      }
-
-      cards.forEach(function (card, index) {
-        card.dataset.searchText = normalize((card.getAttribute("data-search") || "") + " " + card.textContent);
-        card.dataset.langsNorm = normalize(card.getAttribute("data-langs") || "");
-        card.dataset.qualNorm = normalize(card.getAttribute("data-quality") || "");
-        card.style.setProperty("--album-order", Math.min(index, 18));
-      });
-
-      function matchesInvFilter(card) {
-        if (currentInvFilter === "all") return true;
-        var st = card.dataset.searchText || "";
-        var lg = card.dataset.langsNorm || "";
-        var ql = card.dataset.qualNorm || "";
-        if (currentInvFilter === "castellano") {
-          return lg.indexOf("castellano") !== -1 || st.indexOf("castellano") !== -1;
+      function matches(card, mode) {
+        var status = card.getAttribute("data-status") || "";
+        var langs = (card.getAttribute("data-langs") || "").toLowerCase();
+        var quality = (card.getAttribute("data-quality") || "").toLowerCase();
+        if (mode === "incompletas") return status === "faltan";
+        if (mode === "sin-revisar") return status === "sin_revisar" || status === "sin_reconocer";
+        if (mode === "castellano") return langs.indexOf("castellano") !== -1;
+        if (mode === "no-latino") {
+          return Boolean(langs) && langs.indexOf("latino") === -1 && langs.indexOf("dual") === -1 && langs.indexOf("multi") === -1;
         }
-        if (currentInvFilter === "no-latino") {
-          return Boolean(lg) && lg.indexOf("latino") === -1 && lg.indexOf("dual") === -1 && lg.indexOf("multi") === -1;
-        }
-        if (currentInvFilter === "low-res") {
-          return /(720p|576p|480p|360p|dvdrip|cam|ts\b)/.test(ql || st);
-        }
+        if (mode === "low-res") return /\b(720p|576p|480p|360p|dvdrip|cam|ts)\b/.test(quality);
         return true;
       }
 
-      function applySearch(push) {
-        var raw = input.value.trim();
-        var q = normalize(raw);
-        var visible = 0;
-        cards.forEach(function (card) {
-          var match = (!q || card.dataset.searchText.indexOf(q) !== -1) && matchesInvFilter(card);
-          card.hidden = !match;
-          if (match) {
-            visible += 1;
-            if (q || currentInvFilter !== "all") {
-              card.classList.remove("album-pop");
-              void card.offsetWidth;
-              card.classList.add("album-pop");
-            } else {
-              card.classList.remove("album-pop");
-            }
-          }
+      buttons.forEach(function (button) {
+        button.addEventListener("click", function () {
+          var mode = button.getAttribute("data-lib-filter");
+          var visible = 0;
+          buttons.forEach(function (b) {
+            var on = b === button;
+            b.classList.toggle("btn-primary", on);
+            b.classList.toggle("btn-secondary", !on);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+          });
+          cards.forEach(function (card) {
+            card.hidden = !matches(card, mode);
+            if (!card.hidden) visible += 1;
+          });
+          if (empty) empty.hidden = visible > 0;
+          if (summary) summary.textContent = mode === "all" ? "" : visible + " resultado(s)";
         });
-        sections.forEach(function (section) {
-          var hasVisible = section.querySelector("[data-album-card]:not([hidden])");
-          section.hidden = !hasVisible;
-        });
-        var activeQuery = Boolean(q || currentInvFilter !== "all");
-        if (empty) empty.hidden = !activeQuery || visible > 0;
-        if (summary) {
-          summary.textContent = activeQuery ? (visible + " resultado(s)") : "";
-        }
-        if (clear) clear.hidden = !q;
-        if (push) {
-          var url = q ? ("/catalog?q=" + encodeURIComponent(raw)) : "/catalog";
-          history.replaceState(null, "", url);
-        }
-      }
-
-      applyAlbumSearchGlobal = applySearch;
-      input.value = params.get("q") || "";
-      input.addEventListener("input", function () { applySearch(true); });
-      applySearch(false);
+      });
     })();
-
+  </script>
+  {% elif view == 'sagas' %}
+  <script>
     // Botón "Ver solo las que faltan": en las sagas oculta las películas que ya
     // tienes (y las sagas completas), para ver de un vistazo lo que te falta.
     function toggleOnlyMissing(btn) {
@@ -582,34 +467,9 @@
       });
       btn.textContent = on ? "Ver todas" : "Ver solo las que faltan";
     }
-
-    // Igual que toggleOnlyMissing pero para la sección de Series: oculta
-    // temporadas completas y series sin nada pendiente.
-    function toggleOnlyMissingSeries(btn) {
-      var section = document.getElementById("seriesSection");
-      if (!section) return;
-      var on = section.classList.toggle("only-missing");
-      section.querySelectorAll(".season-row.owned").forEach(function (el) {
-        el.style.display = on ? "none" : "";
-      });
-      section.querySelectorAll(".album-saga").forEach(function (card) {
-        var hasMissing = card.querySelector(".season-row.missing, .season-row.partial");
-        card.style.display = (on && !hasMissing) ? "none" : "";
-      });
-      btn.textContent = on ? "Ver todas" : "Ver solo las que faltan";
-    }
-
-    // Pestañas DENTRO de Catálogo (General vs Por carpeta). No recarga la
-    // página: solo muestra/oculta, así cambiar de vista es instantáneo.
-    function showCatalogTab(name) {
-      document.querySelectorAll(".catalog-tab-panel").forEach(function (panel) {
-        panel.hidden = panel.id !== "catalogTab" + (name === "general" ? "General" : "Folders");
-      });
-      document.querySelectorAll(".catalog-subtab").forEach(function (btn) {
-        btn.classList.toggle("active", btn.getAttribute("data-catalog-tab") === name);
-      });
-      try { sessionStorage.setItem("nas-catalog-tab", name); } catch (e) {}
-    }
+  </script>
+  {% elif view == 'carpetas' %}
+  <script>
     // Desplegable "Ver carpeta": muestra solo la carpeta elegida, una opción
     // por cada biblioteca que hayas escaneado (se genera sola, sin tocar código).
     function showFolder(id) {
@@ -628,11 +488,6 @@
         }
       } catch (e) {}
     })();
-    (function () {
-      try {
-        var saved = sessionStorage.getItem("nas-catalog-tab");
-        if (saved === "folders") showCatalogTab("folders");
-      } catch (e) {}
-    })();
   </script>
+  {% endif %}
 {% endblock %}

@@ -67,6 +67,32 @@
               <span>No encontré un título que coincida con seguridad. Pulsa «Corregir serie» antes de mover.</span>
             </div>
           {% endif %}
+          {# ---- Cómo quedará la serie al mover ---- #}
+          {% if g.gaps %}
+            {% set gaps_link = '/catalog/series?tmdb_id=' ~ g.episodes[0]['tmdb_id'] %}
+            {% if g.gaps.status == 'faltan' %}
+              <div class="target-warning">
+                <strong>Aun moviendo estos, te faltarán {{ g.gaps.missing }} capítulo(s)</strong>
+                <span>{{ g.gaps.gaps|join(' · ') }}</span>
+              </div>
+            {% elif g.gaps.status == 'completa' %}
+              <div class="target-info">
+                <strong>Las temporadas que tienes quedan completas</strong>
+              </div>
+            {% else %}
+              <div class="target-warning">
+                <strong>No sé si faltan capítulos</strong>
+                <span>Todavía no se pudo comprobar con la lista oficial. <a href="{{ gaps_link }}">Revisar la serie</a></span>
+              </div>
+            {% endif %}
+            {% if g.gaps.absent %}
+              <p class="lib-extras">Temporadas de las que no tienes nada: {{ g.gaps.absent|join(', ') }}.</p>
+            {% endif %}
+            {% if g.gaps.extras_count %}
+              <p class="lib-extras">⚠️ {{ g.gaps.extras_count }} capítulo(s) tienen un número fuera de la lista oficial: revisa su numeración.</p>
+            {% endif %}
+          {% endif %}
+
           {# ---- Carpeta destino para toda la serie ---- #}
           <div class="dest-form" data-item="{{ g.gid }}" data-leaf="{{ g.title }}/Season XX/…"
                data-check-ids="{% for ep in g.episodes %}{{ ep['id'] }}{{ ',' if not loop.last else '' }}{% endfor %}">

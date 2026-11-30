@@ -5,7 +5,7 @@
       <section class="album-empty">
         <h2>Serie no encontrada</h2>
         <p>No hay datos de esa serie en el catálogo. Vuelve al catálogo y entra desde la tarjeta de la serie.</p>
-        <p><a class="btn btn-secondary" href="/catalog">← Volver al catálogo</a></p>
+        <p><a class="btn btn-secondary" href="/catalog?view=series">← Volver al catálogo</a></p>
       </section>
     {% else %}
       <section class="album-hero">
@@ -14,15 +14,52 @@
           <h1>{{ show.title }}{% if show.year %} ({{ show.year }}){% endif %}</h1>
           <p>
             Tienes {{ show.owned_total }} episodio(s){% if show.expected_total %} de {{ show.expected_total }}{% endif %}.
-            {% if show.missing_total %}Te faltan {{ show.missing_total }}.{% elif show.expected_total %}¡Completa!{% endif %}
+            {% if show.missing_total %}Te faltan {{ show.missing_total }}.
+            {% elif show.status == 'completa' %}¡Completa!
+            {% else %}Sin revisar: todavía no se sabe si falta algo.{% endif %}
+            {% if show.unaired_total %}{{ show.unaired_total }} por estrenar.{% endif %}
           </p>
         </div>
       </section>
 
+      {% include "checking.html" %}
+
+      {% if aviso %}
+        <div class="target-warning target-warning-strong" role="alert">
+          <strong>No se pudo revisar</strong>
+          <span>{% if aviso == 'sin_clave' %}Falta la API key de TMDB: configúrala en Ajustes.{% else %}TMDB no respondió. Revisa la conexión y vuelve a intentarlo.{% endif %}</span>
+        </div>
+      {% endif %}
+
       {% if not show.has_detail %}
-        <div class="target-warning">
-          <strong>Faltan datos de TMDB</strong>
-          <span>Aún no se descargó la lista de temporadas de esta serie. Pulsa "Actualizar datos" en el catálogo y vuelve a entrar.</span>
+        <div class="target-warning lib-check">
+          <strong>Sin revisar</strong>
+          <span>Aún no se descargó la lista de temporadas de esta serie.</span>
+          <form method="post" action="/catalog/series/check" onsubmit="return markSubmitting(this, 'Revisando...');">
+            <input type="hidden" name="tmdb_id" value="{{ show.tmdb_id }}">
+            <button type="submit" class="btn btn-primary btn-sm">Revisar ahora</button>
+          </form>
+        </div>
+      {% endif %}
+
+      {% if show.gaps %}
+        <section class="lib-gapbox" aria-label="Capítulos que faltan">
+          <div class="lib-gapbox-head">
+            <strong>Te faltan {{ show.missing_total }} capítulo(s)</strong>
+            <button type="button" class="btn btn-secondary btn-sm" id="copyGaps"
+                    data-copy="{{ ([show.title ~ (' (' ~ show.year ~ ')' if show.year else '')] + show.gaps)|join('\n') }}">📋 Copiar</button>
+            <small id="copyStatus" role="status"></small>
+          </div>
+          <ul>
+            {% for line in show.gaps %}<li>{{ line }}</li>{% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+
+      {% if show.extras_count %}
+        <div class="target-warning lib-extras-box">
+          <strong>Numeración para revisar</strong>
+          <span>{{ show.extras_count }} capítulo(s) tuyos tienen un número fuera de la lista oficial (los marcados con * u otras temporadas). No tapan huecos.</span>
         </div>
       {% endif %}
 
@@ -39,13 +76,14 @@
             <h2>{{ season.name }}</h2>
             <span>
               {{ season.owned_count }}{% if season.total_count %} de {{ season.total_count }}{% endif %} episodio(s)
-              {% if season.missing_count %} · faltan {{ season.missing_count }}{% elif season.total_count %} · completa{% endif %}
+              {% if season.missing_count %} · faltan {{ season.missing_count }}{% elif season.total_count and not season.unaired %} · completa{% endif %}
+              {% if season.unaired %} · {{ season.unaired|length }} por estrenar{% endif %}
             </span>
           </div>
           <div class="episode-grid">
             {% for ep in season.episodes %}
-              <div class="episode-cell {{ 'owned' if ep.owned else 'missing' }}"
-                   title="{% if ep.owned %}{{ ep.filename }}{% else %}Te falta el episodio {{ ep.number }}{% endif %}">
+              <div class="episode-cell {{ 'owned' if ep.owned else ('unaired' if ep.unaired else 'missing') }}"
+                   title="{% if ep.owned %}{{ ep.filename }}{% elif ep.unaired %}El episodio {{ ep.number }} aún no se estrena{% else %}Te falta el episodio {{ ep.number }}{% endif %}">
                 {{ ep.number }}{% if ep.extra %}*{% endif %}
               </div>
             {% endfor %}
@@ -66,9 +104,45 @@
         </section>
       {% endif %}
 
-      <p><a class="btn btn-secondary" href="/catalog">← Volver al catálogo</a></p>
+      <p><a class="btn btn-secondary" href="/catalog?view=series">← Volver al catálogo</a></p>
     {% endif %}
   </div>
+
+  <script>
+    // La app se abre por http en la red de casa: ahí no existe
+    // navigator.clipboard y se copia con un campo temporal.
+    (function () {
+      var button = document.getElementById("copyGaps");
+      if (!button) return;
+      var status = document.getElementById("copyStatus");
+      function legacyCopy(text) {
+        var field = document.createElement("textarea");
+        field.value = text;
+        field.setAttribute("readonly", "");
+        field.style.cssText = "position:fixed;top:0;opacity:0";
+        document.body.appendChild(field);
+        field.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) {}
+        field.remove();
+        button.focus({ preventScroll: true });
+        return ok;
+      }
+      function report(ok) {
+        status.textContent = ok ? "Copiado" : "No se pudo copiar: selecciona el texto de abajo";
+      }
+      button.addEventListener("click", function () {
+        var text = button.getAttribute("data-copy");
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(text).then(
+            function () { report(true); },
+            function () { report(legacyCopy(text)); });
+        } else {
+          report(legacyCopy(text));
+        }
+      });
+    })();
+  </script>
 
   <style>
     .episode-grid { display: flex; flex-wrap: wrap; gap: 6px; }

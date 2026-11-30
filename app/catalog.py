@@ -1785,7 +1785,7 @@ def series_progress(catalog_rows=None):
             "year": detail.get("year") or (row["year"] if row else None),
             "poster_url": detail.get("poster_url") or poster,
             # También se busca por el nombre guardado (título local o de carpeta).
-            "search": f"{title} {row['path'] if row else ''}",
+            "search": f"{title} {os.path.basename(row['path'] or '') if row else ''}",
             "gaps": _gaps(result["seasons"]),
             "extras_count": len(result["extras"]),
             **{k: result[k] for k in ("status", "seasons", "owned_total", "expected_total",
@@ -1995,7 +1995,7 @@ def _series_list(progress, unmatched_series, catalog_rows):
     for entry in unknown + list(moved.values()):
         out.append({
             **entry, "tmdb_id": 0, "year": None, "poster_url": None, "status": "sin_reconocer",
-            "search": entry["path"], "seasons": [], "gaps": [], "extras_count": 0,
+            "search": os.path.basename(entry["path"] or ""), "seasons": [], "gaps": [], "extras_count": 0,
             "expected_total": 0, "missing_total": 0, "unaired_total": 0,
         })
     out.sort(key=lambda s: _norm(s["title"]))
@@ -2089,7 +2089,7 @@ def pending_gaps(tmdb_id, items, owned_map):
     have = [s for s in result["seasons"] if s["owned_count"]]
     missing = sum(s["missing_count"] for s in have)
     return {
-        "status": "faltan" if missing else "completa",
+        "status": "faltan" if missing else ("completa" if have else "sin_revisar"),
         "missing": missing,
         "gaps": _gaps(have),
         "absent": [s["season_number"] for s in result["seasons"]

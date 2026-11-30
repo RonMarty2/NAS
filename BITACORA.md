@@ -394,6 +394,17 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
 - "Corregir serie" aplica a todos los episodios marcados de la tarjeta (antes solo al primero).
 - Descargas nuevas: TMDB solo se acepta si el titulo coincide (`tmdb.sure_match`); si no, la tarjeta
   dice "Sin confirmar". `tests/test_reconocimiento.py` corre en GitHub antes de publicar la imagen.
-- Pendiente: avisar capitulos faltantes en la tarjeta de la serie.
+- Hecho (ver abajo): aviso de capitulos faltantes en la tarjeta de la serie.
 - 30-11: 62 de Full Metal Panic y 2 de Digimon renombrados en descargas (deshacer: data/renombrado_2026-11-30.csv).
 - Pendiente: guessit corta titulos que contienen 'hd' ('Hurricane Touchdown' queda 'Hurricane Touc'); arreglar y agregar el caso a tests/test_reconocimiento.py.
+
+### Sesion 2026-11-30: faltantes confiables y catalogo claro
+- Causa de que Supernatural no saliera en Faltantes: sin lista de temporadas en cache la serie se omitia
+  sin avisar. Ahora la lista se pide sola (al abrir, escanear y mover) y sin datos sale «Sin revisar».
+- Cuentas de capitulos en un solo sitio (`app/episodes.py`): por numero de capitulo; lo no estrenado no
+  falta; lo borrado no cuenta; si la numeracion no cae en la lista oficial no se afirma «completa».
+- Catalogo por pestanas (`/catalog?view=`), solo se pinta la abierta; buscador arriba en Catalogo y
+  Faltantes; aviso «te faltaran N» en la tarjeta de la bandeja antes de mover; boton copiar (funciona por http).
+- Pruebas: 39 casos (`casos_catalogo`); GitHub instala `httpx` solo para probar. Revisado con capturas en
+  computadora y celular con datos de prueba.
+- Menor pendiente: la pestana «Descubrir» no lleva contador.
