@@ -2,6 +2,10 @@
 
 Devuelve resultados normalizados para películas y series.
 """
+import re
+import unicodedata
+from difflib import SequenceMatcher
+
 import requests
 
 from .. import config
@@ -36,6 +40,7 @@ def _normalize(result, media_type):
     return {
         "tmdb_id": result.get("id"),
         "title": title,
+        "original_title": result.get("original_title") or result.get("original_name"),
         "year": year,
         "poster_url": (IMG + poster) if poster else None,
         "overview": result.get("overview") or "",
@@ -88,6 +93,49 @@ def best_match(query, media_type, year=None):
         if deleeted and deleeted != query:
             results = search(deleeted, media_type, year)
     return results[0] if results else None
+
+
+# Parecido mínimo entre el nombre del archivo y el título de TMDB para aceptarlo solo.
+_MIN_SIMILARITY = 0.9
+_ARTICLES = {"the", "a", "an", "el", "la", "los", "las", "un", "una"}
+
+
+def _plain(text):
+    """Título comparable: sin acentos, signos, mayúsculas ni artículo inicial."""
+    text = unicodedata.normalize("NFKD", str(text or "")).lower().replace("&", " and ")
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    words = re.sub(r"[\W_]+", " ", text).split()
+    if len(words) > 1 and words[0] in _ARTICLES:
+        words = words[1:]
+    return " ".join(words)
+
+
+def _similarity(query, title):
+    a, b = _plain(query), _plain(title)
+    if not a or not b or re.findall(r"\d+", a) != re.findall(r"\d+", b):
+        return 0.0  # "Rocky 2" nunca es "Rocky 3"
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def sure_match(query, media_type, year=None):
+    """La coincidencia SOLO si el título se parece de verdad; si hay duda, None.
+
+    Se usa para las descargas nuevas: es mejor pedir confirmación que mover un
+    archivo con el nombre de otra serie o película."""
+    results = search(query, media_type, year)
+    if not results and year:
+        results = search(query, media_type)
+    if not results and _deleet(query) != query:
+        query = _deleet(query)
+        results = search(query, media_type)
+    best, best_score = None, 0.0
+    for r in results:
+        if year and r["year"] and abs(int(year) - r["year"]) > 1:
+            continue
+        score = max(_similarity(query, r["title"]), _similarity(query, r["original_title"]))
+        if score >= _MIN_SIMILARITY and score > best_score:
+            best, best_score = r, score
+    return best
 
 
 def _image_url(path):

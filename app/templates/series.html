@@ -61,6 +61,12 @@
               <span>Ponles el nombre antes de moverlos.{% if g.repeated %} Hay números de capítulo repetidos: puede haber más de una serie, marca solo los de una cada vez.{% endif %}</span>
             </div>
           {% else %}
+          {% if not g.confirmed %}
+            <div class="target-warning target-warning-strong">
+              <strong>Serie sin confirmar</strong>
+              <span>No encontré un título que coincida con seguridad. Pulsa «Corregir serie» antes de mover.</span>
+            </div>
+          {% endif %}
           {# ---- Carpeta destino para toda la serie ---- #}
           <div class="dest-form" data-item="{{ g.gid }}" data-leaf="{{ g.title }}/Season XX/…"
                data-check-ids="{% for ep in g.episodes %}{{ ep['id'] }}{{ ',' if not loop.last else '' }}{% endfor %}">
@@ -98,7 +104,7 @@
                 {% for ep in g.episodes %}<input type="hidden" name="ids" value="{{ ep['id'] }}">{% endfor %}
                 <input type="hidden" name="dest_folder" id="dest-{{ g.gid }}" value="{{ g.default_base }}">
                 <button class="btn btn-primary" type="submit">
-                  {% if g.target.exact_count %}Mover solo los nuevos (sin conflicto){% else %}✅ Confirmar y mover los {{ g.count }}{% endif %}
+                  {% if g.target.exact_count %}Mover solo los nuevos (sin conflicto){% elif not g.confirmed %}⚠️ Mover sin confirmar los {{ g.count }}{% else %}✅ Confirmar y mover los {{ g.count }}{% endif %}
                 </button>
               </form>
               {% if g.target.exact_count %}

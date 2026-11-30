@@ -234,6 +234,7 @@ def _group_series(items):
         g["unnamed"] = any(e["chosen_title"] == identify.NO_SERIES_TITLE for e in g["episodes"])
         numbers = [(e["season"], e["episode"]) for e in g["episodes"]]
         g["repeated"] = len(numbers) != len(set(numbers))
+        g["confirmed"] = all(e["tmdb_id"] for e in g["episodes"])
     result.sort(key=lambda g: g["title"].lower())
     return result
 

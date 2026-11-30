@@ -38,6 +38,12 @@
       </div>
     {% endif %}
 
+    {% if item["media_type"] in ("movie", "series") and not item["tmdb_id"] %}
+      <div class="target-warning target-warning-strong">
+        <strong>Sin confirmar</strong>
+        <span>No encontré un título que coincida con seguridad. Pulsa «Editar / buscar» antes de mover.</span>
+      </div>
+    {% endif %}
     {% if item["error"] %}<p class="error">⚠️ {{ item["error"] }}</p>{% endif %}
     {% include "duplicate_notice.html" %}
 
@@ -66,7 +72,7 @@
       <form method="post" action="/item/{{ item['id'] }}/confirm" onsubmit="return markSubmitting(this, 'Moviendo...');">
         <input type="hidden" name="dest_folder" id="dest-{{ item['id'] }}" value="{{ base_def }}">
         <button class="btn btn-primary" type="submit">
-          {% if target.exact_exists %}Comparar versiones{% else %}✅ Confirmar y mover{% endif %}
+          {% if target.exact_exists %}Comparar versiones{% elif item["media_type"] != "music" and not item["tmdb_id"] %}⚠️ Mover sin confirmar{% else %}✅ Confirmar y mover{% endif %}
         </button>
       </form>
     </div>

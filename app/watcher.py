@@ -65,7 +65,7 @@ def _enrich(item_id, path, ident):
 
     elif media_type in ("movie", "series"):
         try:
-            match = tmdb.best_match(ident.get("title"), media_type, ident.get("year"))
+            match = tmdb.sure_match(ident.get("title"), media_type, ident.get("year"))
         except tmdb.TmdbUnavailable:
             match = None  # red caída: se queda con el título del nombre; se reintenta luego
         if match:
@@ -200,7 +200,7 @@ def refresh_pending_metadata():
             query = it["chosen_title"] or it["detected_title"]
             if query and query != identify.NO_SERIES_TITLE:
                 try:
-                    match = tmdb.best_match(query, mt, it["detected_year"])
+                    match = tmdb.sure_match(query, mt, it["detected_year"])
                 except tmdb.TmdbUnavailable:
                     tmdb_ok = False  # red caída: no gastar intentos ni seguir esperando timeouts
                     continue

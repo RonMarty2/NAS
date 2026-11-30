@@ -18,6 +18,11 @@ jobs:
       - name: Descargar el código
         uses: actions/checkout@v4
 
+      - name: Probar el reconocimiento de nombres (si falla, no se publica)
+        run: |
+          pip install -r requirements.txt
+          python tests/test_reconocimiento.py
+
       - name: Iniciar sesión en GHCR
         uses: docker/login-action@v3
         with:
