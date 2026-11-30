@@ -395,3 +395,5 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
 - Descargas nuevas: TMDB solo se acepta si el titulo coincide (`tmdb.sure_match`); si no, la tarjeta
   dice "Sin confirmar". `tests/test_reconocimiento.py` corre en GitHub antes de publicar la imagen.
 - Pendiente: avisar capitulos faltantes en la tarjeta de la serie.
+- 30-11: 62 de Full Metal Panic y 2 de Digimon renombrados en descargas (deshacer: data/renombrado_2026-11-30.csv).
+- Pendiente: guessit corta titulos que contienen 'hd' ('Hurricane Touchdown' queda 'Hurricane Touc'); arreglar y agregar el caso a tests/test_reconocimiento.py.
