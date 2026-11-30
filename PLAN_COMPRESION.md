@@ -1,6 +1,22 @@
 # Plan: comprimir películas grandes (pestaña "Comprimir")
 
-Estado: PLANIFICADO (2026-11-29). Nada construido ni convertido todavía.
+Estado: PILOTO MEDIDO (2026-11-30). Ninguna película reemplazada; ayudante y pestaña sin construir.
+
+## Resultado del piloto (2026-11-30, "Duro de matar", 41,5 GB, 3 trozos de 1 min)
+| CQ | Final estimado (con inglés DTS-HD + español DDP) | VMAF medio | Peor 1 % |
+|---|---|---|---|
+| 19 | 17,8 GB | 97,1 | 92,2 |
+| 22 (recomendado, falta verlo en la TV) | 13,2 GB | 96,4 | 90,5 |
+| 25 | 9,9 GB | 95,5 | 89,1 |
+| 28 | 7,6 GB | 94,5 | 87,4 |
+
+- La película trae también inglés DDP 5.1 (0,96 Mbps): usarlo en vez de DTS-HD ahorra unos 2,8 GB (por decidir).
+- Scripts: `F:\compresion_temp\piloto.py` y `remedir.py`; muestras en `F:\compresion_temp\piloto_duro_de_matar` (sin audio).
+- Aprendido: medir VMAF emparejando por número de cuadro (`setpts=N*1001/24000/TB`); por marca de tiempo el trozo 3
+  dio 81 con cuadros en cero (falso). El `resultado.json` conserva esas cifras falsas del trozo 3.
+- Aprendido: con la tarjeta llena (modelo local en LM Studio) la conversión falló; esperar 2 GB libres y reintentar.
+- Por aclarar: cada versión sale con 1 cuadro menos que los paquetes del trozo recortado (probable efecto del
+  recorte, sin confirmar). El control del paso 5 debe cubrirlo en la película completa.
 
 ## Objetivo
 Elegir una película con un clic, copiarla al PC, convertirla con la RTX 4070 Ti, devolverla a su
