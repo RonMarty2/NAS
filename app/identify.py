@@ -102,6 +102,54 @@ def _parent_folder_hint(path):
     return parent_name
 
 
+# Nombres que solo dicen el número: "Capitulo 029 - Adorada Sicilia.mp4". Lo que
+# sigue al número es el título del CAPÍTULO, no el de la serie.
+NO_SERIES_TITLE = "Sin nombre de serie"
+_BARE_CHAPTER = re.compile(
+    r"^\s*(?:cap[ií]tulo|cap|episodio|ep)(?![^\W\d_])[ ._\-]*(?P<episode>\d{1,4})(?!\d)"
+    r"(?:\s*$|\s*[-–—:._]+.*)", re.IGNORECASE)
+_BARE_MOVIE = re.compile(
+    r"^\s*pel[ií]cula[ ._]*\d{1,3}\s*[-–—:._]+\s*(?P<title>.+)$", re.IGNORECASE)
+
+
+def clean_folder_name(name):
+    """JDownloader puede nombrar la carpeta con la ruta entera usando barras
+    especiales (∕ ⁄): nos quedamos con el último tramo."""
+    parts = [p.strip() for p in re.split(r"[∕⁄]", name or "") if p.strip()]
+    return parts[-1] if parts else ""
+
+
+def _bare_name(path, filename):
+    """Resultado para nombres que empiezan por "Capitulo N" / "Pelicula N", o None."""
+    stem = os.path.splitext(filename)[0]
+    chapter = _BARE_CHAPTER.match(stem)
+    movie = None if chapter else _BARE_MOVIE.match(stem)
+    if not chapter and not movie:
+        return None
+    parent_hint = _parent_folder_hint(path)
+    quality, langs = tech_info(f"{parent_hint} {filename}" if parent_hint else filename)
+    result = {"quality": quality, "langs": langs, "year": None, "season": None, "episode": None}
+    if movie:
+        info = guessit(movie.group("title"), {"type": "movie"})
+        result.update(media_type="movie", year=info.get("year"),
+                      title=info.get("title") or movie.group("title").strip())
+        return result
+    folder = clean_folder_name(parent_hint)
+    if not re.search(r"[^\W\d_]{2}", folder):
+        folder = ""
+    folder_info = guessit(folder, {"type": "movie"}) if folder else {}
+    season_dir = re.match(r"^(?:season|temporada|temp)\s*(\d+)$",
+                          os.path.basename(os.path.dirname(path)), re.IGNORECASE)
+    result.update(
+        media_type="series",
+        title=folder_info.get("title") or folder or NO_SERIES_TITLE,
+        year=folder_info.get("year"),
+        season=int(season_dir.group(1)) if season_dir else 1,
+        episode=int(chapter.group("episode")),
+    )
+    return result
+
+
 def identify(path):
     """Devuelve un dict con: media_type, title, year, season, episode.
 
@@ -113,6 +161,10 @@ def identify(path):
     if kind == "music":
         return {"media_type": "music", "title": None, "year": None,
                 "season": None, "episode": None}
+
+    bare = _bare_name(path, filename)
+    if bare:
+        return bare
 
     info = guessit(filename)
     fallback_episode = _spanish_episode_from_name(filename)

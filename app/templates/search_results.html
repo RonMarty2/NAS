@@ -12,6 +12,7 @@
     <p class="meta">Archivo: <strong>{{ item["filename"] }}</strong></p>
 
     <form method="get" action="/item/{{ item['id'] }}/search" class="search-bar">
+      <input type="hidden" name="ids" value="{{ ids }}">
       <input type="text" name="q" value="{{ q }}" placeholder="Escribe el título correcto…" autofocus>
       <button class="btn btn-primary" type="submit">🔍 Buscar</button>
     </form>
@@ -20,6 +21,38 @@
       <p class="empty">Sin resultados para “{{ q }}”. Prueba con otro título (o el título original en inglés) o revisa tu API key de TMDB en Ajustes.</p>
     {% endif %}
 
+    {% if group %}
+      <form method="post" action="/series/choose">
+        <p class="meta">Deja marcados solo los archivos de <strong>una misma serie</strong> y pulsa «Usar este» en ella.</p>
+        <details open>
+          <summary>{{ group|length }} archivos</summary>
+          <p>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="this.form.querySelectorAll('input[name=ids]').forEach(c => c.checked = true)">Marcar todos</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="this.form.querySelectorAll('input[name=ids]').forEach(c => c.checked = false)">Desmarcar todos</button>
+          </p>
+          <div style="max-height:16rem; overflow:auto;">
+            {% for e in group %}
+              <label style="display:block"><input type="checkbox" name="ids" value="{{ e['id'] }}" checked> {{ e['filename'] }}</label>
+            {% endfor %}
+          </div>
+        </details>
+        <div class="results">
+          {% for r in results %}
+            {% set pick = {'tmdb_id': r['tmdb_id'], 'title': r['title'], 'year': r['year'], 'poster_url': r['poster_url'], 'overview': r['overview']} %}
+            <div class="result">
+              {% if r["poster_url"] %}<img src="{{ r['poster_url'] }}" alt="" loading="lazy">
+              {% else %}<div class="poster-placeholder">Sin imagen</div>{% endif %}
+              <div>
+                <h3>{{ r["title"] }} {% if r["year"] %}({{ r["year"] }}){% endif %}</h3>
+                <p class="overview">{{ (r["overview"] or "")[:240] }}</p>
+                <button class="btn btn-primary" type="submit" name="choice"
+                        value="{{ pick|tojson|forceescape }}">Usar este</button>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </form>
+    {% else %}
     <div class="results">
       {% for r in results %}
         <div class="result">
@@ -40,5 +73,6 @@
         </div>
       {% endfor %}
     </div>
+    {% endif %}
   {% endif %}
 {% endblock %}

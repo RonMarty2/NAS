@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape
 
 import requests
 
-from . import config
+from . import config, identify
 from .metadata import music as music_meta
 from .metadata import tmdb
 
@@ -480,6 +480,9 @@ def move_item(item, on_existing="error"):
     src = item["original_path"]
     if not os.path.exists(src):
         return False, None, f"El archivo de origen ya no existe: {src}"
+    if (_g(item, "media_type") == "series"
+            and (_g(item, "chosen_title") or _g(item, "detected_title")) == identify.NO_SERIES_TITLE):
+        return False, None, "Primero ponle el nombre de la serie (botón «Poner nombre de serie»)."
 
     base = _g(item, "dest_folder") or default_base(_g(item, "media_type"))
     target_info = targets.inspect(item, base)

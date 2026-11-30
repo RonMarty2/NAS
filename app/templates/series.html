@@ -55,6 +55,12 @@
             <p class="processing">⏳ En cola / moviendo episodios… <small>(el NAS procesa un archivo a la vez; la página se actualiza sola)</small></p>
           {% endif %}
 
+          {% if g.unnamed %}
+            <div class="target-warning target-warning-strong">
+              <strong>Estos archivos no dicen de qué serie son</strong>
+              <span>Ponles el nombre antes de moverlos.{% if g.repeated %} Hay números de capítulo repetidos: puede haber más de una serie, marca solo los de una cada vez.{% endif %}</span>
+            </div>
+          {% else %}
           {# ---- Carpeta destino para toda la serie ---- #}
           <div class="dest-form" data-item="{{ g.gid }}" data-leaf="{{ g.title }}/Season XX/…"
                data-check-ids="{% for ep in g.episodes %}{{ ep['id'] }}{{ ',' if not loop.last else '' }}{% endfor %}">
@@ -105,11 +111,13 @@
             </div>
           </div>
 
+          {% endif %}
+
           {# ---- Lista expandible de episodios (verificación) ---- #}
           <details class="episodes" id="ep-{{ g.gid }}">
             <summary>👁️ Ver y verificar los {{ g.count }} episodios</summary>
 
-            {% if g.duplicate_groups %}
+            {% if g.duplicate_groups and not g.unnamed %}
               <div class="dup-compare">
                 <h4>Comparación de duplicados</h4>
                 {% if dedup_notice.running %}
@@ -231,7 +239,7 @@
 
           {# ---- Acciones de la serie completa ---- #}
           <div class="actions">
-            <a class="btn btn-secondary" href="/item/{{ g.episodes[0]['id'] }}/search?q={{ g.title|urlencode }}">✏️ Corregir serie</a>
+            <a class="btn btn-secondary" href="/item/{{ g.episodes[0]['id'] }}/search?q={{ '' if g.unnamed else g.title|urlencode }}&ids={% for ep in g.episodes %}{{ ep['id'] }}{{ ',' if not loop.last }}{% endfor %}">✏️ {{ 'Poner nombre de serie' if g.unnamed else 'Corregir serie' }}</a>
           </div>
         </div>
       </div>

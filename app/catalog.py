@@ -1596,7 +1596,8 @@ def import_folder(root, enrich_limit=80, progress=None):
                             if collection_detail:
                                 _set_json(f"collection:{collection['id']}", collection_detail)
                     matched += 1
-            elif media_type == "series" and matched < enrich_limit and tmdb.configured() and not tmdb_down:
+            elif (media_type == "series" and fields["title"] != identify.NO_SERIES_TITLE
+                    and matched < enrich_limit and tmdb.configured() and not tmdb_down):
                 try:
                     match = tmdb.best_match(search_query, "series", fields["year"])
                 except tmdb.TmdbUnavailable:

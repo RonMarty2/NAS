@@ -385,3 +385,10 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
   que ya estaban organizadas antes de esta mejora.
 - El proceso corre en segundo plano con banner de avance y reutiliza la misma escritura de metadata
   usada al mover archivos nuevos.
+
+### Sesion 2026-11-30: videos sin nombre de serie
+- `Capitulo 029 - Titulo.mp4` tomaba el titulo del capitulo como serie (62 tarjetas sueltas y
+  coincidencias ajenas en TMDB). Ahora: serie = carpeta del paquete si la hay; si no, una sola tarjeta
+  "Sin nombre de serie", sin busqueda en TMDB y sin boton de mover hasta ponerle nombre.
+- `Pelicula 02 - Titulo` se trata como pelicula.
+- "Corregir serie" aplica a todos los episodios marcados de la tarjeta (antes solo al primero).

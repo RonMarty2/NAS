@@ -59,7 +59,11 @@ def _enrich(item_id, path, ident):
         "langs": ident.get("langs"),
     }
 
-    if media_type in ("movie", "series"):
+    if media_type == "series" and ident.get("title") == identify.NO_SERIES_TITLE:
+        # Sin nombre de serie no se busca en TMDB: lo escribe el usuario.
+        fields["chosen_title"] = identify.NO_SERIES_TITLE
+
+    elif media_type in ("movie", "series"):
         try:
             match = tmdb.best_match(ident.get("title"), media_type, ident.get("year"))
         except tmdb.TmdbUnavailable:
@@ -194,7 +198,7 @@ def refresh_pending_metadata():
         # 2) Reintento de TMDB para pelis/series sin coincidencia (máx. 3 intentos).
         if tmdb_ok and mt in ("movie", "series") and not it["tmdb_id"] and (it["match_attempts"] or 0) < 3:
             query = it["chosen_title"] or it["detected_title"]
-            if query:
+            if query and query != identify.NO_SERIES_TITLE:
                 try:
                     match = tmdb.best_match(query, mt, it["detected_year"])
                 except tmdb.TmdbUnavailable:

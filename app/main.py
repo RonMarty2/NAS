@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import catalog, comparator, config, dashboard, db, duplicates, filemeta, folders, health, jellyfin, organizer, targets, watcher, wishlist
+from . import catalog, comparator, config, dashboard, db, duplicates, filemeta, folders, health, identify, jellyfin, organizer, targets, watcher, wishlist
 from .metadata import music as music_meta
 from .metadata import tmdb
 
@@ -184,7 +184,7 @@ def _series_folder_hint(path):
     if not parts:
         return ""
     # La primera subcarpeta bajo descargas suele ser el nombre de la serie/paquete.
-    return parts[0]
+    return identify.clean_folder_name(parts[0]) or parts[0]
 
 
 def _group_series(items):
@@ -231,6 +231,9 @@ def _group_series(items):
         g["episodes"].sort(key=lambda x: ((x["season"] or 0), (x["episode"] or 0), (x["filename"] or "").lower()))
         g["count"] = len(g["episodes"])
         g["processing"] = any(e["status"] == "processing" for e in g["episodes"])
+        g["unnamed"] = any(e["chosen_title"] == identify.NO_SERIES_TITLE for e in g["episodes"])
+        numbers = [(e["season"], e["episode"]) for e in g["episodes"]]
+        g["repeated"] = len(numbers) != len(set(numbers))
     result.sort(key=lambda g: g["title"].lower())
     return result
 
@@ -2028,8 +2031,12 @@ def change_type(item_id: int, media_type: str = Form(...)):
 
 
 @app.get("/item/{item_id}/search", response_class=HTMLResponse)
-def search_form(request: Request, item_id: int, q: str = ""):
+def search_form(request: Request, item_id: int, q: str = "", ids: str = ""):
     item = db.get_item(item_id)
+    # Al corregir una tarjeta de serie llegan todos sus episodios en `ids`.
+    group = [db.get_item(int(i)) for i in ids.split(",") if i.isdigit()]
+    group = sorted((e for e in group if e and e["status"] == "pending"),
+                   key=lambda e: ((e["season"] or 0), (e["episode"] or 0), e["filename"].lower()))
     results = []
     if q and item and item["media_type"] in ("movie", "series"):
         results = catalog.search_candidates(q, item["media_type"])
@@ -2037,7 +2044,7 @@ def search_form(request: Request, item_id: int, q: str = ""):
     return templates.TemplateResponse(request, "search_results.html", {
         "request": request, "tabs": TABS, "active": active_tab,
         "tab_counts": db.pending_counts(),
-        "item": item, "results": results, "q": q,
+        "item": item, "results": results, "q": q, "ids": ids, "group": group,
         "tmdb_configured": tmdb.configured(),
         **_base_context(),
         "dedup_running": bool(_dedup_state().get("running")),
@@ -2055,6 +2062,22 @@ def choose(item_id: int, tmdb_id: int = Form(...), title: str = Form(...),
     )
     item = db.get_item(item_id)
     return _redirect_to_type(item["media_type"] if item else "movie")
+
+
+@app.post("/series/choose")
+def choose_series(choice: str = Form(...), ids: List[int] = Form([])):
+    """Aplica la serie elegida a todos los episodios marcados."""
+    data = json.loads(choice)
+    for item_id in ids:
+        item = db.get_item(item_id)
+        if not item or item["status"] != "pending" or item["media_type"] != "series":
+            continue
+        db.update_item(
+            item_id, tmdb_id=int(data["tmdb_id"]), chosen_title=data["title"],
+            chosen_year=data.get("year"), poster_url=data.get("poster_url"),
+            overview=data.get("overview") or "", error=None,
+        )
+    return _redirect_to_type("series")
 
 
 @app.get("/item/{item_id}/edit-music", response_class=HTMLResponse)
