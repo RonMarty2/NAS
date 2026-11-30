@@ -1,0 +1,33 @@
+{# Resultados de la búsqueda. Espera `results` (catalog.search). Sin texto no muestra nada. #}
+{% import "cards.html" as cards %}
+{% if results %}
+  <section class="lib-results" aria-label="Resultados de la búsqueda">
+    {% if not results.series_total and not results.movies_total and not results.missing_total %}
+      <div class="album-empty">
+        <h2>No encontré nada con «{{ results.query }}»</h2>
+        <p>Prueba con otro nombre, o con menos palabras.</p>
+      </div>
+    {% endif %}
+
+    {% if results.series_total %}
+      <h2 class="lib-group-title">Series que tienes ({{ results.series_total }}){% if results.series_total > results.series|length %} · mostrando {{ results.series|length }}{% endif %}</h2>
+      <div class="lib-grid">
+        {% for s in results.series %}{{ cards.series(s) }}{% endfor %}
+      </div>
+    {% endif %}
+
+    {% if results.movies_total %}
+      <h2 class="lib-group-title">Películas que tienes ({{ results.movies_total }}){% if results.movies_total > results.movies|length %} · mostrando {{ results.movies|length }}{% endif %}</h2>
+      <div class="lib-grid">
+        {% for m in results.movies %}{{ cards.movie(m) }}{% endfor %}
+      </div>
+    {% endif %}
+
+    {% if results.missing_total %}
+      <h2 class="lib-group-title">Películas que no tienes ({{ results.missing_total }}){% if results.missing_total > results.missing|length %} · mostrando {{ results.missing|length }}{% endif %}</h2>
+      <div class="lib-grid">
+        {% for m in results.missing %}{{ cards.absent(m) }}{% endfor %}
+      </div>
+    {% endif %}
+  </section>
+{% endif %}

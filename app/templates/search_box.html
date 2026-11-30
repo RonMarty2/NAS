@@ -1,0 +1,40 @@
+{# Buscador fijo del catálogo: películas y series, con resultados en vivo. #}
+<form method="get" action="/catalog" class="lib-search-form" role="search">
+  <label class="sr-only" for="libSearch">Buscar película o serie</label>
+  <input id="libSearch" type="search" name="q" value="{{ q or '' }}" placeholder="Buscar película o serie..." autocomplete="off">
+  <button class="btn btn-primary" type="submit">Buscar</button>
+</form>
+<div id="libResults" aria-live="polite">{% include "search_panel.html" %}</div>
+
+<script>
+  // Búsqueda en vivo: mientras escribes (250 ms) pide el fragmento y pinta.
+  // Solo cuenta la respuesta de la última petición; las viejas se descartan.
+  (function () {
+    var input = document.getElementById("libSearch");
+    var box = document.getElementById("libResults");
+    var content = document.getElementById("libContent");
+    if (!input || !box) return;
+    var timer = null;
+    var seq = 0;
+    input.addEventListener("input", function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var q = input.value.trim();
+        var mine = ++seq;
+        if (content) content.hidden = !!q;
+        if (!q) { box.innerHTML = ""; return; }
+        fetch("/catalog/search?q=" + encodeURIComponent(q), { cache: "no-store" })
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.text();
+          })
+          .then(function (html) { if (mine === seq) box.innerHTML = html; })
+          .catch(function () {
+            if (mine !== seq) return;
+            box.innerHTML = '<div class="target-warning"><strong>No se pudo buscar</strong>' +
+              '<span>Revisa la conexión y vuelve a escribir.</span></div>';
+          });
+      }, 250);
+    });
+  })();
+</script>

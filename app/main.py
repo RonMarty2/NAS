@@ -55,6 +55,15 @@ RECONCILE_LAST = 0.0
 RECONCILE_INTERVAL_SECONDS = int(os.environ.get("NAS_RECONCILE_INTERVAL_SECONDS", "20"))
 
 
+def _refresh_series_lists(ids=None):
+    """Pide en segundo plano las listas de capítulos que falten. Nunca falla
+    la acción que la llama; devuelve cuántas se están pidiendo (0 si falla)."""
+    try:
+        return catalog.ensure_series_details(ids)
+    except Exception:
+        return 0
+
+
 @app.on_event("startup")
 def _startup():
     db.init_db()
@@ -81,6 +90,7 @@ def _startup():
     comparator.recover_state()
     _start_move_worker()
     watcher.start_background()
+    _refresh_series_lists()
 
 
 def _temp_cleanup_dirs_from_db():
@@ -482,6 +492,7 @@ def _start_scan_job():
     def worker():
         try:
             seen = watcher.scan_once()
+            _refresh_series_lists()
             after_counts = db.pending_counts()
             after_total = sum(after_counts.values())
             new_pending = max(0, after_total - before_total)
@@ -770,6 +781,12 @@ def tab(request: Request, media_type: str, dedup: int = 0):
     if media_type == "series":
         # Series: una tarjeta por serie, expandible con sus episodios.
         groups = _group_series(items)
+        _refresh_series_lists([e["tmdb_id"] for g in groups for e in g["episodes"] if e["tmdb_id"]])
+        owned_map = catalog.owned_episode_map() if groups else {}
+        for g in groups:
+            # Cómo quedará la serie al mover: solo si está confirmada y tiene nombre.
+            g["gaps"] = (catalog.pending_gaps(g["episodes"][0]["tmdb_id"], g["episodes"], owned_map)
+                         if g["confirmed"] and not g["unnamed"] else None)
         target_map = {}
         for g in groups:
             g["target"] = targets.inspect_many(g["episodes"], g["default_base"])
@@ -876,8 +893,13 @@ def _target_check_html(summary):
     return ""
 
 
+CATALOG_VIEWS = ("series", "peliculas", "sagas", "revisar", "descubrir", "carpetas")
+
+
 @app.get("/catalog", response_class=HTMLResponse)
-def catalog_page(request: Request):
+def catalog_page(request: Request, view: str = "series", q: str = ""):
+    # Solo se arma la pestaña abierta: las demás no se cargan.
+    view = view if view in CATALOG_VIEWS else "series"
     dedup_notice = _dedup_notice()
     delete_dup_notice = _delete_dup_notice()
     cat = catalog.build_catalog()
@@ -888,8 +910,12 @@ def catalog_page(request: Request):
         "page": "catalog",
         "tab_counts": db.pending_counts(),
         **_base_context(),
+        "view": view,
+        "q": q,
+        "results": catalog.search(q),
+        "checking": _refresh_series_lists(),
         "catalog": cat,
-        "discover": catalog.build_discover(),
+        "discover": catalog.build_discover() if view == "descubrir" else None,
         # library_dups y by_folder ahora vienen del mismo catalog_rows que
         # build_catalog() ya leyó (comparten su caché de 15s) en vez de
         # recorrer la tabla de nuevo en cada carga de la página.
@@ -899,6 +925,28 @@ def catalog_page(request: Request):
         "dedup_running": bool(dedup_notice.get("running")),
         "delete_dup_running": bool(delete_dup_notice.get("running")),
     })
+
+
+@app.get("/catalog/search", response_class=HTMLResponse)
+def catalog_search(request: Request, q: str = ""):
+    """Fragmento del buscador: se pide mientras se escribe."""
+    return templates.TemplateResponse(request, "search_panel.html", {
+        "request": request,
+        "results": catalog.search(q),
+    })
+
+
+@app.post("/catalog/series/check")
+def catalog_series_check(tmdb_id: int = Form(0)):
+    """«Revisar ahora»: pide la lista de capítulos de una serie a TMDB."""
+    if tmdb_id:
+        if not tmdb.configured():
+            catalog.set_status({"running": False,
+                                "message": "Falta la API key de TMDB: configúrala en Ajustes para revisar series."})
+        elif not catalog.fetch_series_detail(tmdb_id):
+            catalog.set_status({"running": False,
+                                "message": "No se pudo revisar esa serie en TMDB. Revisa la conexión y vuelve a intentarlo."})
+    return RedirectResponse(f"/catalog/series?tmdb_id={tmdb_id}", status_code=303)
 
 
 @app.get("/faltantes", response_class=HTMLResponse)
@@ -912,12 +960,14 @@ def missing_page(request: Request):
         "tab_counts": db.pending_counts(),
         **_base_context(),
         "missing": catalog.build_missing(),
+        "checking": _refresh_series_lists(),
     })
 
 
 @app.get("/catalog/series", response_class=HTMLResponse)
 def catalog_series_page(request: Request, tmdb_id: int = 0):
     """Detalle de una serie: qué capítulos tienes y cuáles faltan, por temporada."""
+    checking = _refresh_series_lists([tmdb_id]) if tmdb_id else 0
     show = catalog.series_episode_detail(tmdb_id)
     return templates.TemplateResponse(request, "catalog_series.html", {
         "request": request,
@@ -927,6 +977,7 @@ def catalog_series_page(request: Request, tmdb_id: int = 0):
         "tab_counts": db.pending_counts(),
         **_base_context(),
         "show": show,
+        "checking": checking,
     })
 
 
@@ -955,7 +1006,7 @@ def catalog_fix_page(request: Request, path: str = "", media_type: str = "movie"
 def catalog_fix_apply(path: str = Form(...), tmdb_id: int = Form(...), media_type: str = Form("movie")):
     ok, message = catalog.apply_manual_match(path, tmdb_id, media_type)
     catalog.set_status({"running": False, "message": message})
-    return RedirectResponse("/catalog", status_code=303)
+    return RedirectResponse("/catalog?view=revisar", status_code=303)
 
 
 @app.post("/catalog/set-lang")
@@ -1086,7 +1137,7 @@ def catalog_delete_file(path: str = Form("")):
             pass
         db.delete_catalog_file(path)
         catalog.invalidate_build()
-    return RedirectResponse("/catalog", status_code=303)
+    return RedirectResponse("/catalog?view=revisar", status_code=303)
 
 
 def _start_catalog_import(folder, limit):
@@ -1124,6 +1175,7 @@ def _start_catalog_import(folder, limit):
             auto += catalog.enrich_unmatched_series(limit=None, progress=push)
             if auto:
                 result["message"] = result.get("message", "") + f" Reconocidos automáticamente: {auto}."
+            _refresh_series_lists()
             catalog.invalidate_build()
             catalog.set_status({
                 "running": False,
@@ -1698,6 +1750,8 @@ def _do_move(item_id, on_existing="error"):
         db.update_item(item_id, status="done", dest_path=dest,
                        processed_at=_now(), error=None)
         catalog.invalidate_build()  # una peli nueva entra al catálogo
+        if item["media_type"] == "series" and item["tmdb_id"]:
+            _refresh_series_lists([item["tmdb_id"]])
         _schedule_jellyfin_refresh()
     elif message and message.startswith("Ya existe en destino"):
         db.update_item(item_id, status="pending", error=message)

@@ -5,7 +5,7 @@ import re
 import threading
 import time
 
-from . import config, db, filemeta, identify
+from . import config, db, episodes as epcalc, filemeta, identify
 from .metadata import tmdb
 
 
@@ -63,7 +63,10 @@ def owned_movie_entries(done_items=None, catalog_rows=None):
     seen = set()
     done_items = db.list_items(status="done", media_type="movie") if done_items is None else done_items
     catalog_rows = db.list_catalog_files(missing=False) if catalog_rows is None else catalog_rows
+    gone = _gone_checker()
     for item in done_items:
+        if gone(item["dest_path"]):
+            continue  # se movió y luego se borró: ya no la tienes
         tmdb_id = _int(item["tmdb_id"])
         if not tmdb_id or tmdb_id in seen:
             continue  # una tarjeta por película, aunque haya varias copias/versiones
@@ -190,18 +193,19 @@ def _build_catalog_uncached():
             collection_ids.add(_int(collection["id"]))
     collection_cache = db.get_catalog_cache_many(f"collection:{collection_id}" for collection_id in collection_ids)
     collections = {}
-    standalone = []
+    movies = []
     companies = {}
     uncached = 0
-    series = _series_entries(catalog_rows)
 
     for item in items:
         tmdb_id = _int(item["tmdb_id"])
         detail = movie_details.get(tmdb_id)
         if not detail:
             uncached += 1
-            standalone.append(_movie_from_item(item, owned=True))
+            movies.append(_owned_movie(_movie_from_item(item, owned=True), item))
             continue
+        movies.append(_owned_movie(_detail_to_movie(detail, owned=True, item=item), item,
+                                   (detail.get("collection") or {}).get("name")))
         _collect_companies(companies, detail)
         collection = detail.get("collection") or {}
         collection_id = _int(collection.get("id"))
@@ -227,13 +231,12 @@ def _build_catalog_uncached():
                 entry["parts"] = [_part_with_owned(part, owned_by_id) for part in collection_detail.get("parts") or []]
             else:
                 entry["parts"].append(_part_with_owned(detail, owned_by_id))
-        else:
-            standalone.append(_detail_to_movie(detail, owned=True, item=item))
 
     for row in catalog_rows:
         if row["media_type"] == "movie" and not _int(row["tmdb_id"]):
             uncached += 1
-            standalone.append(_movie_from_item(_entry_from_catalog_file(row), owned=True))
+            entry = _entry_from_catalog_file(row)
+            movies.append(_owned_movie(_movie_from_item(entry, owned=True), entry))
 
     _apply_custom_franchises(collections, movie_cache, owned_by_id)
 
@@ -250,7 +253,7 @@ def _build_catalog_uncached():
         collections.values(),
         key=lambda c: (c["missing_count"] == 0, -c["owned_count"], c["name"].lower()),
     )
-    standalone = sorted(standalone, key=lambda m: (m.get("year") or 9999, m.get("title") or ""))
+    movies.sort(key=lambda m: (_norm(m.get("title")), m.get("year") or 0))
     companies_list = sorted(companies.values(), key=lambda c: (-c["count"], c["name"].lower()))[:18]
     series_prog, series_uncached = series_progress(catalog_rows=catalog_rows)
 
@@ -290,10 +293,10 @@ def _build_catalog_uncached():
 
     return {
         "collections": collections_list,
-        "standalone": standalone[:80],
+        "movies": movies,
         "companies": companies_list,
-        "series": series[:80],
-        "series_progress": series_prog[:60],
+        "series_list": _series_list(series_prog, unmatched_series, catalog_rows),
+        "series_progress": series_prog,
         "series_uncached": len(series_uncached),
         "owned_total": len(items),
         "imported_total": len(catalog_rows),
@@ -450,30 +453,14 @@ def build_missing():
     upcoming.sort(key=lambda m: m["release_date"] or "9999")
 
     shows = []
+    unchecked = []
     total_episodes = 0
-    for show in cat.get("series_progress") or []:
-        if not show.get("missing_total"):
-            continue
-        seasons = []
-        for season in show.get("seasons") or []:
-            if not season.get("missing_episodes"):
-                continue
-            seasons.append({
-                "name": season.get("name") or f"Temporada {season.get('season_number')}",
-                "missing_episodes": season["missing_episodes"],
-                "whole_season": season.get("owned_count") == 0,
-                "total_count": season.get("total_count") or 0,
-            })
-        total_episodes += show["missing_total"]
-        shows.append({
-            "tmdb_id": show.get("tmdb_id"),
-            "title": show.get("title") or "",
-            "year": show.get("year"),
-            "poster_url": show.get("poster_url"),
-            "missing_total": show["missing_total"],
-            "seasons": seasons,
-        })
-    shows.sort(key=lambda s: (s["title"] or "").lower())
+    for show in cat.get("series_list") or []:
+        if show["status"] in ("sin_revisar", "sin_reconocer"):
+            unchecked.append(show)
+        elif show["status"] == "faltan":
+            total_episodes += show["missing_total"]
+            shows.append(show)
 
     # Películas que YA tienes pero conviene reemplazar/mejorar: están en
     # Castellano (sin Latino), marcadas 'Por mejorar', o en baja resolución (<=720p).
@@ -533,6 +520,7 @@ def build_missing():
         "movies": movies,
         "upcoming": upcoming,
         "shows": shows,
+        "unchecked": unchecked,
         "upgrades": upgrades,
         "total_movies": len(movies),
         "total_upcoming": len(upcoming),
@@ -1682,31 +1670,6 @@ def _within_catalog_roots(path):
     return False
 
 
-def _series_entries(catalog_rows=None):
-    """Series SIN tmdb_id (no reconocidas todavía): listado simple sin progreso.
-    Las reconocidas se muestran con progreso de episodios via series_progress()."""
-    out = []
-    seen = set()
-    catalog_rows = db.list_catalog_files(missing=False) if catalog_rows is None else catalog_rows
-    for row in catalog_rows:
-        if row["media_type"] != "series" or _int(row["tmdb_id"]):
-            continue
-        key = (row["title"] or row["filename"]).lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append({
-            "title": row["title"] or row["filename"],
-            "year": row["year"],
-            "poster_url": row["poster_url"],
-            "path": row["path"],
-            "quality": row["quality"],
-            "langs": row["langs"],
-        })
-    out.sort(key=lambda x: (x.get("title") or "").lower())
-    return out
-
-
 def series_detail_cached(tmdb_id):
     return _get_json(f"series:{tmdb_id}") if tmdb_id else None
 
@@ -1732,6 +1695,7 @@ def owned_episode_map(done_series_items=None, catalog_rows=None):
 
     done_series_items = db.list_items(status="done", media_type="series") if done_series_items is None else done_series_items
     catalog_rows = db.list_catalog_files(missing=False) if catalog_rows is None else catalog_rows
+    done_series_items, catalog_rows = _present(done_series_items, catalog_rows)
     for it in done_series_items:
         _add(it["tmdb_id"], it["season"], it["episode"])
         for season, ep in _episode_numbers(it["filename"]):
@@ -1775,13 +1739,15 @@ def _remap_year_seasons(owned_seasons, seasons_detail):
 
 
 def series_progress(catalog_rows=None):
-    """Series reconocidas (con tmdb_id) con progreso de episodios por temporada:
-    cuáles tienes y cuáles te faltan. Solo usa la caché (sin llamar a la red).
+    """Todas las series reconocidas (con tmdb_id) y su estado: 'completa',
+    'faltan' o 'sin_revisar' (aún no hay lista oficial; NUNCA se ocultan).
+    Solo usa la caché (sin llamar a la red).
 
     `catalog_rows` (opcional) evita un recorrido extra de catalog_files."""
     done_series_items = db.list_items(status="done", media_type="series")
     catalog_rows = db.list_catalog_files(missing=False) if catalog_rows is None else catalog_rows
-    episodes = owned_episode_map(done_series_items=done_series_items, catalog_rows=catalog_rows)
+    done_series_items, catalog_rows = _present(done_series_items, catalog_rows)
+    owned_map = owned_episode_map(done_series_items=done_series_items, catalog_rows=catalog_rows)
     items_by_id = {}
     for it in done_series_items:
         tmdb_id = _int(it["tmdb_id"])
@@ -1803,40 +1769,29 @@ def series_progress(catalog_rows=None):
     for tmdb_id in all_ids:
         detail = _json_from_row(cached.get(f"series:{tmdb_id}"))
         title, poster = _series_title_poster(tmdb_id, items_by_id, rows_by_id)
-        if not detail:
+        owned = owned_map.get(tmdb_id, {})
+        if detail:
+            result = epcalc.breakdown(detail, _remap_year_seasons(owned, detail.get("seasons")))
+        else:
+            detail = {}
             uncached_ids.append(tmdb_id)
-            continue
-        owned_seasons = _remap_year_seasons(episodes.get(tmdb_id, {}), detail.get("seasons"))
-        seasons = []
-        owned_total = 0
-        expected_total = 0
-        for s in detail.get("seasons") or []:
-            num = s["season_number"]
-            have = owned_seasons.get(num, set())
-            total = s.get("episode_count") or 0
-            owned_total += len(have)
-            expected_total += total
-            missing_eps = sorted(set(range(1, total + 1)) - have) if total else []
-            seasons.append({
-                "season_number": num,
-                "name": s.get("name") or f"Temporada {num}",
-                "owned_count": len(have),
-                "total_count": total,
-                "missing_count": max(0, total - len(have)),
-                "missing_episodes": missing_eps,
-                "complete": total > 0 and len(have) >= total,
-            })
+            result = {"status": "sin_revisar", "seasons": [], "expected_total": 0,
+                      "missing_total": 0, "unaired_total": 0, "extras": [],
+                      "owned_total": sum(len(v) for v in owned.values())}
+        row = rows_by_id.get(tmdb_id)
         out.append({
             "tmdb_id": tmdb_id,
             "title": detail.get("title") or title,
-            "year": detail.get("year"),
+            "year": detail.get("year") or (row["year"] if row else None),
             "poster_url": detail.get("poster_url") or poster,
-            "seasons": seasons,
-            "owned_total": owned_total,
-            "expected_total": expected_total,
-            "missing_total": max(0, expected_total - owned_total),
+            # También se busca por el nombre guardado (título local o de carpeta).
+            "search": f"{title} {row['path'] if row else ''}",
+            "gaps": _gaps(result["seasons"]),
+            "extras_count": len(result["extras"]),
+            **{k: result[k] for k in ("status", "seasons", "owned_total", "expected_total",
+                                      "missing_total", "unaired_total")},
         })
-    out.sort(key=lambda s: (s["missing_total"] == 0, (s["title"] or "").lower()))
+    out.sort(key=lambda s: _norm(s["title"]))
     return out, uncached_ids
 
 
@@ -1848,8 +1803,8 @@ def series_episode_detail(tmdb_id):
     if not tmdb_id:
         return None
     detail = _get_json(f"series:{tmdb_id}") or {}
-    catalog_rows = db.list_catalog_files(missing=False)
-    done_items = db.list_items(status="done", media_type="series")
+    done_items, catalog_rows = _present(db.list_items(status="done", media_type="series"),
+                                        db.list_catalog_files(missing=False))
 
     files = {}       # (temporada, episodio) -> nombre de archivo
     unnumbered = []  # archivos de la serie sin nº de episodio detectado
@@ -1905,46 +1860,41 @@ def series_episode_detail(tmdb_id):
         files = {(year_to_num.get(se, se) if se >= 1900 else se, ep): fn
                  for (se, ep), fn in files.items()}
 
+    owned = {}
+    for season, ep in files:
+        owned.setdefault(season, set()).add(ep)
+    result = epcalc.breakdown(detail, owned) if detail else None
+
     seasons = []
     known_seasons = set()
-    for s in detail.get("seasons") or []:
+    for s in result["seasons"] if result else []:
         num = s["season_number"]
         known_seasons.add(num)
-        total = s.get("episode_count") or 0
-        episodes = []
+        total = s["total_count"]
+        eps = []
         for ep in range(1, total + 1):
             filename = files.get((num, ep))
-            episodes.append({"number": ep, "owned": filename is not None, "filename": filename})
+            eps.append({"number": ep, "owned": filename is not None, "filename": filename,
+                        "unaired": ep in s["unaired"]})
         # Episodios que tienes por encima de lo que TMDB lista (extras/errores)
         for (season, ep), filename in sorted(files.items()):
-            if season == num and ep > total:
-                episodes.append({"number": ep, "owned": True, "filename": filename, "extra": True})
-        owned = sum(1 for e in episodes if e["owned"])
-        seasons.append({
-            "season_number": num,
-            "name": s.get("name") or f"Temporada {num}",
-            "total_count": total,
-            "owned_count": owned,
-            "missing_count": max(0, total - sum(1 for e in episodes if e["owned"] and not e.get("extra"))),
-            "episodes": episodes,
-        })
+            if season == num and (ep > total or ep < 1):
+                eps.append({"number": ep, "owned": True, "filename": filename, "extra": True})
+        seasons.append({**s, "episodes": eps})
     # Temporadas que tienes pero que TMDB no lista (p.ej. especiales T0)
-    extra_seasons = sorted({season for (season, _e) in files if season not in known_seasons})
-    for num in extra_seasons:
-        episodes = [{"number": ep, "owned": True, "filename": filename}
-                    for (season, ep), filename in sorted(files.items()) if season == num]
+    for num in sorted({season for (season, _e) in files if season not in known_seasons}):
+        eps = [{"number": ep, "owned": True, "filename": filename}
+               for (season, ep), filename in sorted(files.items()) if season == num]
         seasons.append({
             "season_number": num,
             "name": "Especiales" if num == 0 else f"Temporada {num}",
             "total_count": 0,
-            "owned_count": len(episodes),
+            "owned_count": len(eps),
             "missing_count": 0,
-            "episodes": episodes,
+            "episodes": eps,
         })
     seasons.sort(key=lambda s: s["season_number"])
 
-    owned_total = len(files)
-    expected_total = sum(s["total_count"] for s in seasons)
     return {
         "tmdb_id": tmdb_id,
         "title": title or f"Serie {tmdb_id}",
@@ -1952,9 +1902,13 @@ def series_episode_detail(tmdb_id):
         "poster_url": poster,
         "overview": detail.get("overview") or "",
         "seasons": seasons,
-        "owned_total": owned_total,
-        "expected_total": expected_total,
-        "missing_total": max(0, sum(s["missing_count"] for s in seasons)),
+        "status": result["status"] if result else "sin_revisar",
+        "owned_total": result["owned_total"] if result else len(files),
+        "expected_total": result["expected_total"] if result else 0,
+        "missing_total": result["missing_total"] if result else 0,
+        "unaired_total": result["unaired_total"] if result else 0,
+        "extras_count": len(result["extras"]) if result else 0,
+        "gaps": _gaps(result["seasons"]) if result else [],
         "unnumbered": sorted(unnumbered)[:30],
         "unnumbered_total": len(unnumbered),
         "has_detail": bool(detail),
@@ -1979,6 +1933,204 @@ def update_series_details(limit=40, progress=None):
         if progress:
             progress({"done": done, "total": len(pending), "current": detail.get("title", "") if detail else ""})
     return done
+
+
+# ---------------- Estado de series, listas oficiales y buscador ----------------
+
+def _norm(text):
+    return _deaccent(str(text or "")).lower()
+
+
+def _gone_checker():
+    return epcalc.gone_checker(_catalog_roots())
+
+
+def _present(done_items, catalog_rows):
+    """Quita lo que ya no está en disco (borrado o renombrado fuera de la app)."""
+    gone = _gone_checker()
+    return (
+        [it for it in done_items if not gone(it["dest_path"])],
+        [r for r in catalog_rows if r["media_type"] != "series" or not gone(r["path"])],
+    )
+
+
+def _owned_movie(movie, source, saga=None):
+    movie["path"] = _val(source, "dest_path") or ""
+    movie["filename"] = _val(source, "filename") or ""
+    movie["saga"] = saga or ""
+    return movie
+
+
+def _gaps(seasons):
+    """Huecos en texto: ['Temporada 1: 19-22', 'Temporada 3: completa (16)']."""
+    out = []
+    for s in seasons:
+        missing = s.get("missing_episodes")
+        if not missing:
+            continue
+        if not s.get("owned_count") and len(missing) == s.get("total_count"):
+            out.append(f"{s['name']}: completa ({len(missing)})")
+        else:
+            out.append(f"{s['name']}: {epcalc.ranges(missing)}")
+    return out
+
+
+def _series_list(progress, unmatched_series, catalog_rows):
+    """Todas las series que tienes, reconocidas o no, en orden alfabético."""
+    out = list(progress)
+    unknown = [
+        {"title": e["title"], "path": e["path"], "owned_total": e["episode_count"]}
+        for e in unmatched_series.values()
+    ]
+    # Movidas sin reconocer y que todavía no se importaron como biblioteca.
+    imported = {r["path"] for r in catalog_rows}
+    done, _ = _present(db.list_items(status="done", media_type="series"), [])
+    moved = {}
+    for it in done:
+        if _int(it["tmdb_id"]) or it["dest_path"] in imported:
+            continue
+        title = it["chosen_title"] or it["detected_title"] or it["filename"]
+        entry = moved.setdefault(_norm(title), {"title": title, "path": "", "owned_total": 0})
+        entry["owned_total"] += 1
+    for entry in unknown + list(moved.values()):
+        out.append({
+            **entry, "tmdb_id": 0, "year": None, "poster_url": None, "status": "sin_reconocer",
+            "search": entry["path"], "seasons": [], "gaps": [], "extras_count": 0,
+            "expected_total": 0, "missing_total": 0, "unaired_total": 0,
+        })
+    out.sort(key=lambda s: _norm(s["title"]))
+    return out
+
+
+# Listas oficiales de capítulos: se piden solas, sin botones.
+_DETAILS_RETRY_SECONDS = 15 * 60
+_details_lock = threading.Lock()
+_details_fetching = set()
+_details_failed = {}
+
+
+def _series_ids_in_use():
+    ids = owned_series_ids()
+    for status_name in ("pending", "processing"):
+        for it in db.list_items(status=status_name, media_type="series"):
+            if _int(it["tmdb_id"]):
+                ids.add(_int(it["tmdb_id"]))
+    return ids
+
+
+def _details_needed(ids):
+    ids = {_int(i) for i in ids if _int(i)}
+    cached = db.get_catalog_cache_many(f"series:{i}" for i in ids)
+    out = []
+    for tmdb_id in sorted(ids):
+        row = cached.get(f"series:{tmdb_id}")
+        detail = _json_from_row(row)
+        if (not detail or "last_aired" not in detail
+                or time.time() - float(row["updated_at"] or 0) > CACHE_TTL_SECONDS):
+            out.append(tmdb_id)
+    return out
+
+
+def fetch_series_detail(tmdb_id):
+    detail = tmdb.tv_details(tmdb_id)
+    if detail:
+        _set_json(f"series:{tmdb_id}", detail)
+        _details_failed.pop(tmdb_id, None)
+        invalidate_build()
+    else:
+        _details_failed[tmdb_id] = time.time()
+    return bool(detail)
+
+
+def ensure_series_details(ids=None):
+    """Pide en segundo plano las listas que falten. Devuelve cuántas se están
+    pidiendo ahora (0 = nada pendiente)."""
+    if not tmdb.configured():
+        return 0
+    needed = _details_needed(_series_ids_in_use() if ids is None else ids)
+    now = time.time()
+    with _details_lock:
+        new = [i for i in needed
+               if i not in _details_fetching
+               and now - _details_failed.get(i, 0) > _DETAILS_RETRY_SECONDS]
+        _details_fetching.update(new)
+        total = len(_details_fetching)
+    if new:
+        def worker():
+            for tmdb_id in new:
+                try:
+                    fetch_series_detail(tmdb_id)
+                except Exception:
+                    _details_failed[tmdb_id] = time.time()
+                finally:
+                    with _details_lock:
+                        _details_fetching.discard(tmdb_id)
+
+        threading.Thread(target=worker, daemon=True).start()
+    return total
+
+
+def pending_gaps(tmdb_id, items, owned_map):
+    """Cómo quedará una serie al mover los pendientes `items`."""
+    tmdb_id = _int(tmdb_id)
+    detail = series_detail_cached(tmdb_id)
+    if not detail:
+        return {"status": "sin_revisar"}
+    owned = {season: set(eps) for season, eps in owned_map.get(tmdb_id, {}).items()}
+    for it in items:
+        pairs = set(_episode_numbers(it["filename"]))
+        if it["season"] is not None and it["episode"] is not None:
+            pairs.add((_int(it["season"]), _int(it["episode"])))
+        for season, ep in pairs:
+            owned.setdefault(season, set()).add(ep)
+    result = epcalc.breakdown(detail, _remap_year_seasons(owned, detail.get("seasons")))
+    if result["status"] == "sin_revisar":
+        return {"status": "sin_revisar"}
+    have = [s for s in result["seasons"] if s["owned_count"]]
+    missing = sum(s["missing_count"] for s in have)
+    return {
+        "status": "faltan" if missing else "completa",
+        "missing": missing,
+        "gaps": _gaps(have),
+        "absent": [s["season_number"] for s in result["seasons"]
+                   if not s["owned_count"] and s["missing_count"]],
+        "extras_count": len(result["extras"]),
+    }
+
+
+def search(query, limit=60):
+    """Busca en todo: series y películas que tienes, y películas que te faltan."""
+    words = _norm(query).split()
+    if not words:
+        return None
+    cat = build_catalog()
+
+    def hit(*parts):
+        text = _norm(" ".join(str(p) for p in parts if p))
+        return all(w in text for w in words)
+
+    series = [s for s in cat["series_list"] if hit(s["title"], s["year"], s.get("search"))]
+    movies = [m for m in cat["movies"]
+              if hit(m["title"], m["year"], m["langs"], m["quality"], m["saga"], m["filename"])]
+    candidates = [(p, c["name"]) for c in cat["collections"] for p in c["parts"]]
+    for group in (build_discover() or {}).get("groups") or []:
+        for section in group.get("sections") or []:
+            candidates.extend((m, section.get("title") or "") for m in section.get("movies") or [])
+    owned_ids = {m["tmdb_id"] for m in cat["movies"] if m["tmdb_id"]}
+    missing = {}
+    for movie, origin in candidates:
+        key = movie.get("tmdb_id") or movie.get("title")
+        if movie.get("owned") or movie.get("tmdb_id") in owned_ids or key in missing:
+            continue
+        if hit(movie.get("title"), movie.get("year"), origin):
+            missing[key] = {**movie, "origin": origin}
+    missing = list(missing.values())
+    return {
+        "query": query.strip(),
+        "series": series[:limit], "series_total": len(series),
+        "movies": movies[:limit], "movies_total": len(movies),
+        "missing": missing[:limit], "missing_total": len(missing),
+    }
 
 
 def movie_detail(tmdb_id):

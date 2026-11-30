@@ -9,8 +9,9 @@ import tempfile
 
 TMP = tempfile.mkdtemp()
 DOWNLOADS = os.path.join(TMP, "descargas")
+VIDEO = os.path.join(TMP, "video")
 os.environ.update(NAS_DB_PATH=os.path.join(TMP, "nas.db"), NAS_DOWNLOADS_DIR=DOWNLOADS,
-                  NAS_LIBRARY_ROOTS=os.path.join(TMP, "video"), TMDB_API_KEY="prueba")
+                  NAS_LIBRARY_ROOTS=VIDEO, TMDB_API_KEY="prueba")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app import db, identify          # noqa: E402
@@ -47,6 +48,133 @@ COINCIDENCIAS = [
 ]
 
 
+def _archivo(carpeta, nombre):
+    """Crea un archivo vacío de verdad (el catálogo comprueba que exista)."""
+    os.makedirs(carpeta, exist_ok=True)
+    ruta = os.path.join(carpeta, nombre)
+    open(ruta, "a").close()
+    return ruta
+
+
+def _serie(catalog, tmdb_id, carpeta, ficha, owned):
+    """Ficha en caché y archivos de la serie. owned = [(temporada, capítulo)]."""
+    if ficha is not None:
+        catalog._set_json(f"series:{tmdb_id}", ficha)
+    for season, ep in owned:
+        nombre = f"{carpeta} - S{season:02d}E{ep:02d}.mkv"
+        ruta = _archivo(os.path.join(VIDEO, "series", carpeta), nombre)
+        db.upsert_catalog_file(ruta, nombre, media_type="series", tmdb_id=tmdb_id,
+                               season=season, episode=ep, title=ficha["title"] if ficha else carpeta)
+
+
+def _ficha(nombre, temporadas, ultimo=None):
+    """temporadas: [(número, capítulos, fecha de emisión)]."""
+    return {
+        "title": nombre, "year": 2000, "poster_url": None,
+        "seasons": [{"season_number": n, "episode_count": c, "air_date": f} for n, c, f in temporadas],
+        "last_aired": ultimo,
+    }
+
+
+def casos_catalogo(fallos):
+    """Cuentas de capítulos y pantallas del catálogo. Sin red: la ficha sale de caché."""
+    from fastapi.testclient import TestClient
+    from app import catalog, config
+    from app.main import app
+
+    tmdb.configured = lambda: True
+    tmdb.tv_details = lambda tmdb_id: None   # sin red: lo que no esté en caché queda sin revisar
+    n = 0
+
+    def revisa(ok, texto):
+        nonlocal n
+        n += 1
+        if not ok:
+            fallos.append(texto)
+
+    # (a) Supernatural: huecos exactos por temporada.
+    sn = _ficha("Supernatural", [(1, 22, "2005-09-13"), (5, 22, "2010-10-07"), (12, 23, "2017-10-12")])
+    _serie(catalog, 1622, "Supernatural",
+           sn, [(1, e) for e in range(1, 19)] + [(5, e) for e in range(1, 21)] + [(12, e) for e in range(1, 21)])
+    catalog.invalidate_build()
+    fila = [s for s in catalog.build_missing()["shows"] if s["tmdb_id"] == 1622]
+    esperado = ["Temporada 1: 19-22", "Temporada 5: 21, 22", "Temporada 12: 21-23"]
+    revisa(bool(fila) and fila[0]["gaps"] == esperado,
+           f"(a) Supernatural gaps: {fila[0]['gaps'] if fila else 'no sale en faltantes'} != {esperado}")
+
+    # (b) Serie sin ficha: sale como sin revisar (nunca se oculta).
+    _serie(catalog, 555001, "Serie Sin Ficha", None, [(1, 1)])
+    _archivo(os.path.join(VIDEO, "series", "Desconocida"), "Desconocida - S01E01.mkv")
+    db.upsert_catalog_file(os.path.join(VIDEO, "series", "Desconocida", "Desconocida - S01E01.mkv"),
+                           "Desconocida - S01E01.mkv", media_type="series", tmdb_id=0,
+                           import_root=VIDEO, title="Desconocida")
+    catalog.invalidate_build()
+    sin = build_sin = catalog.build_missing()["unchecked"]
+    revisa(any(s["tmdb_id"] == 555001 for s in sin),
+           "(b) serie sin ficha no aparece en unchecked")
+    revisa(any(s["status"] == "sin_reconocer" for s in build_sin),
+           "(b) serie sin reconocer no aparece en unchecked")
+
+    # (c) Capítulos numerados fuera de la lista no restan faltantes.
+    _serie(catalog, 555002, "Serie Fuera",
+           _ficha("Serie Fuera", [(1, 4, "2001-01-01")]), [(1, 1), (1, 2), (1, 5), (1, 6)])
+    catalog.invalidate_build()
+    det = catalog.series_episode_detail(555002)
+    revisa(det["missing_total"] == 2 and det["status"] == "faltan" and det["extras_count"] == 2,
+           f"(c) fuera de lista: faltan={det['missing_total']} estado={det['status']} extras={det['extras_count']}")
+
+    # (d) Lo que aún no se estrena no cuenta como faltante.
+    _serie(catalog, 555003, "Serie Estreno",
+           _ficha("Serie Estreno", [(1, 10, "2020-01-01")], ultimo=[1, 6]), [(1, e) for e in range(1, 7)])
+    catalog.invalidate_build()
+    det = catalog.series_episode_detail(555003)
+    revisa(det["status"] == "completa" and det["unaired_total"] == 4 and det["missing_total"] == 0
+           and det["expected_total"] == 6,
+           f"(d) por estrenar: estado={det['status']} sin_estrenar={det['unaired_total']} "
+           f"faltan={det['missing_total']} esperados={det['expected_total']}")
+
+    # (e) Episodio movido cuyo archivo se borró no cuenta; biblioteca ausente sí cuenta.
+    _serie(catalog, 555005, "Serie Borrada", _ficha("Serie Borrada", [(1, 2, "2001-01-01")]), [(1, 2)])
+    _archivo(os.path.join(VIDEO, "series", "Serie Borrada"), "otro.txt")
+    it = db.add_item(os.path.join(DOWNLOADS, "borrada.mkv"), "borrada.mkv")
+    db.update_item(it, status="done", media_type="series", tmdb_id=555005, season=1, episode=1,
+                   chosen_title="Serie Borrada",
+                   dest_path=os.path.join(VIDEO, "series", "Serie Borrada", "Serie Borrada - S01E01.mkv"))
+    config.set("library_roots", f"{VIDEO},{os.path.join(TMP, 'ausente')}")
+    _serie(catalog, 555006, "Serie Ausente", _ficha("Serie Ausente", [(1, 2, "2001-01-01")]), [])
+    it = db.add_item(os.path.join(DOWNLOADS, "ausente.mkv"), "ausente.mkv")
+    db.update_item(it, status="done", media_type="series", tmdb_id=555006, season=1, episode=1,
+                   chosen_title="Serie Ausente",
+                   dest_path=os.path.join(TMP, "ausente", "Serie Ausente", "Serie Ausente - S01E01.mkv"))
+    catalog.invalidate_build()
+    borrada = catalog.series_episode_detail(555005)["missing_total"]
+    ausente = catalog.series_episode_detail(555006)["missing_total"]
+    revisa(borrada == 1, f"(e) archivo movido y borrado cuenta como tenido: faltan={borrada} (debe ser 1; 0 si contara el borrado)")
+    revisa(ausente == 1, f"(e) biblioteca ausente no cuenta como faltante: faltan={ausente} (debe ser 1)")
+
+    # (f) Pantallas: sin eventos de arranque (no usar "with").
+    cliente = TestClient(app)
+    for ruta, textos in [
+        ("/catalog", ["Mi álbum"]),
+        ("/catalog?view=series", ["Supernatural"]),
+        ("/catalog?view=peliculas", ["Películas"]),
+        ("/catalog?view=sagas", ["Sagas"]),
+        ("/catalog?view=revisar", ["Por revisar"]),
+        ("/catalog?view=descubrir", ["Descubrir"]),
+        ("/catalog?view=carpetas", ["Carpetas"]),
+        ("/catalog?q=super", ["Supernatural"]),
+        ("/catalog/search?q=super", ["Supernatural"]),
+        ("/faltantes", ["Lo que te falta"]),
+        ("/catalog/series?tmdb_id=1622", ["Temporada 1", "Te faltan"]),
+        ("/tab/series", ["Series pendientes"]),
+    ]:
+        r = cliente.get(ruta)
+        cuerpo = r.text
+        revisa(r.status_code == 200 and all(t in cuerpo for t in textos),
+               f"(f) {ruta}: {r.status_code}, falta alguno de {textos}")
+    return n
+
+
 def main():
     db.init_db()
     fallos = []
@@ -61,9 +189,10 @@ def main():
         got = tmdb.sure_match(buscado, "series", anio)
         if (got and got["title"]) != esperado:
             fallos.append(f"buscar {buscado!r}: {got}")
+    total = len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos)
     for f in fallos:
         print("FALLA", f)
-    print(f"{len(NOMBRES) + len(COINCIDENCIAS) - len(fallos)} bien, {len(fallos)} mal")
+    print(f"{total - len(fallos)} bien, {len(fallos)} mal")
     sys.exit(1 if fallos else 0)
 
 

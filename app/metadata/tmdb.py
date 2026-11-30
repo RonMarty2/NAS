@@ -332,8 +332,13 @@ def tv_details(tmdb_id):
             "poster_url": (IMG + s["poster_path"]) if s.get("poster_path") else None,
         })
     seasons.sort(key=lambda s: s["season_number"])
+    last = data.get("last_episode_to_air") or {}
+    aired = None
+    if last.get("season_number") and last.get("episode_number"):
+        aired = [last["season_number"], last["episode_number"]]
     return {
         "tmdb_id": data.get("id"),
+        "last_aired": aired,
         "title": data.get("name") or data.get("original_name") or "",
         "year": int(date[:4]) if date[:4].isdigit() else None,
         "poster_url": (IMG + data["poster_path"]) if data.get("poster_path") else None,

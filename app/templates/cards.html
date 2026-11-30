@@ -1,0 +1,73 @@
+{# Tarjetas compartidas por Catálogo, Faltantes y la búsqueda. #}
+
+{% macro poster(src) -%}
+  {% if src %}
+    <img class="lib-poster" src="{{ src }}" alt="" loading="lazy" decoding="async">
+  {% else %}
+    <div class="lib-poster lib-noimg" aria-hidden="true">Sin imagen</div>
+  {% endif %}
+{%- endmacro %}
+
+{# Serie que tienes (cualquier estado). s viene de catalog.series_list. #}
+{% macro series(s) -%}
+  {% set link = ('/catalog/series?tmdb_id=' ~ s.tmdb_id) if s.tmdb_id else '' %}
+  <article class="lib-card" data-card data-status="{{ s.status }}">
+    {% if link %}
+      <a class="lib-card-link" href="{{ link }}">{{ poster(s.poster_url) }}</a>
+    {% else %}
+      {{ poster(s.poster_url) }}
+    {% endif %}
+    <div class="lib-card-body">
+      {% if link %}
+        <a class="lib-card-title" href="{{ link }}">{{ s.title }}</a>
+      {% else %}
+        <strong class="lib-card-title">{{ s.title }}</strong>
+      {% endif %}
+      {% if s.year %}<small class="lib-meta">{{ s.year }}</small>{% endif %}
+      {% if s.status == 'faltan' %}
+        <span class="lib-state warn">Faltan {{ s.missing_total }}</span>
+        <small class="lib-meta">Tienes {{ s.owned_total }} de {{ s.expected_total }}</small>
+      {% elif s.status == 'completa' %}
+        <span class="lib-state ok">Completa</span>
+        <small class="lib-meta">{{ s.owned_total }} de {{ s.expected_total }}{% if s.unaired_total %} · {{ s.unaired_total }} por estrenar{% endif %}</small>
+      {% elif s.status == 'sin_revisar' %}
+        <span class="lib-state unknown">Sin revisar</span>
+        <small class="lib-meta">Tienes {{ s.owned_total }}</small>
+      {% else %}
+        <span class="lib-state unknown">Sin reconocer</span>
+        <small class="lib-meta">{{ s.owned_total }} archivo(s)</small>
+        {% if s.path %}
+          <a class="lib-fix" href="/catalog/fix?path={{ s.path|urlencode }}&amp;media_type=series">✏️ Corregir</a>
+        {% endif %}
+      {% endif %}
+    </div>
+  </article>
+{%- endmacro %}
+
+{# Película que tienes. m viene de catalog.movies. #}
+{% macro movie(m) -%}
+  <article class="lib-card" data-card data-langs="{{ m.langs or '' }}" data-quality="{{ m.quality or '' }}">
+    {{ poster(m.poster_url) }}
+    <div class="lib-card-body">
+      <strong class="lib-card-title">{{ m.title }}</strong>
+      <small class="lib-meta">{{ m.year or '' }}{% if m.quality %} · {{ m.quality }}{% endif %}</small>
+      {% if m.langs %}<small class="lib-meta">{{ m.langs }}</small>{% endif %}
+      <span class="lib-state ok">✓ La tienes</span>
+      {% if m.path %}
+        <a class="lib-fix" href="/catalog/fix?path={{ m.path|urlencode }}&amp;media_type=movie">✏️ Corregir</a>
+      {% endif %}
+    </div>
+  </article>
+{%- endmacro %}
+
+{# Película que NO tienes (de una saga o de Descubre). m: title, year, release_date, poster_url, origin. #}
+{% macro absent(m) -%}
+  <article class="lib-card absent" data-card>
+    {{ poster(m.poster_url) }}
+    <div class="lib-card-body">
+      <strong class="lib-card-title">{{ m.title }}</strong>
+      <small class="lib-meta">{{ m.year or m.release_date or '' }}{% if m.origin %} · {{ m.origin }}{% endif %}</small>
+      <span class="lib-state warn">Falta</span>
+    </div>
+  </article>
+{%- endmacro %}

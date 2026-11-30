@@ -1,0 +1,26 @@
+{# Aviso mientras se piden las listas de capítulos en segundo plano. #}
+{% if checking %}
+  <div class="target-info lib-checking">
+    <strong>Revisando {{ checking }} serie(s)…</strong>
+    <span>Pido a TMDB la lista de capítulos. La página se actualiza sola.</span>
+  </div>
+  <script>
+    // Recarga cada 6 s, como mucho 8 veces seguidas; no recarga si estás buscando.
+    (function () {
+      var KEY = "nas-checking-reloads";
+      var count = 0;
+      try { count = parseInt(sessionStorage.getItem(KEY) || "0", 10) || 0; } catch (e) {}
+      if (count >= 8) return;
+      setTimeout(function () {
+        var input = document.getElementById("libSearch");
+        if (input && input.value.trim()) return;
+        try { sessionStorage.setItem(KEY, String(count + 1)); } catch (e) {}
+        window.location.reload();
+      }, 6000);
+    })();
+  </script>
+{% else %}
+  <script>
+    try { sessionStorage.removeItem("nas-checking-reloads"); } catch (e) {}
+  </script>
+{% endif %}
