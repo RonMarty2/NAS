@@ -42,6 +42,10 @@ carpeta del NAS más liviana, viendo el avance y con registro de todo.
 
 No se agregan más controles que los de arriba (pedido de Ronald: sin dobles verificaciones).
 
+## Dota 2 primero
+Con Dota abierto el ayudante no trabaja (ni red, ni GPU, ni CPU, ni disco): se suspende solo y sigue
+cuando el juego lleve 60 s cerrado. El panel muestra "en pausa: estás jugando".
+
 ## Durante el trabajo
 Aviso visible "NO APAGUES" con fase, porcentaje y tiempo restante; el PC no se suspende mientras
 trabaja; si el ayudante deja de reportar, el panel muestra "interrumpido en el paso N" con botón
