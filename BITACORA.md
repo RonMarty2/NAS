@@ -392,3 +392,6 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
   "Sin nombre de serie", sin busqueda en TMDB y sin boton de mover hasta ponerle nombre.
 - `Pelicula 02 - Titulo` se trata como pelicula.
 - "Corregir serie" aplica a todos los episodios marcados de la tarjeta (antes solo al primero).
+- Descargas nuevas: TMDB solo se acepta si el titulo coincide (`tmdb.sure_match`); si no, la tarjeta
+  dice "Sin confirmar". `tests/test_reconocimiento.py` corre en GitHub antes de publicar la imagen.
+- Pendiente: avisar capitulos faltantes en la tarjeta de la serie.
