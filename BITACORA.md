@@ -408,3 +408,8 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
 - Pruebas: 39 casos (`casos_catalogo`); GitHub instala `httpx` solo para probar. Revisado con capturas en
   computadora y celular con datos de prueba.
 - Menor pendiente: la pestana «Descubrir» no lleva contador.
+
+### Sesion 2026-12-01 (taller): nombres con ñ y python -I
+- Error UnicodeEncodeError al imprimir nombres con ñ/mojibake: `python -I` ignora PYTHONUTF8. Desde hoy se usa
+  `python -I -X utf8 ...`; el hook `comando_pesado.py` avisa si falta. Lecciones nuevas en `CLAUDE.md`
+  («Delegar y no gastar de más» y «Nombres con ñ, tildes o mojibake»).
