@@ -1530,6 +1530,8 @@ def downloads_page(request: Request):
 def downloads_qb():
     """Estado en vivo de qBittorrent (lo consulta la página cada pocos segundos)."""
     data = downloads.qb_list()
+    if data.get("ok"):
+        data["salud"] = downloads.qb_health()
     for item in data.get("items", []):
         item["size_label"] = _size_label(item.get("size"))
         item["done_label"] = _size_label(item.get("done"))
@@ -1541,7 +1543,9 @@ def downloads_qb():
 
 @app.post("/descargas/qb")
 def downloads_qb_action(hashes: str = Form(""), action: str = Form("")):
-    """Pausar, reanudar o quitar una descarga."""
+    """Pausar, reanudar, quitar una descarga o quitar los límites de velocidad."""
+    if action == "sinlimite":
+        return JSONResponse(downloads.qb_no_limit())
     return JSONResponse(downloads.qb_action(hashes, action))
 
 

@@ -412,6 +412,12 @@
       adult.innerHTML = '<input type="checkbox"' + (FILTERS.adulto ? " checked" : "") +
                         ' class="dl-adult"> Incluir porno/hentai';
       tail.appendChild(adult);
+      var best = document.createElement("button");
+      best.type = "button";
+      best.className = "btn btn-primary btn-sm dl-best";
+      best.textContent = "⚡ Bajar la mejor";
+      best.title = "Toma la primera de la lista (la que más semillas tiene, con tus filtros)";
+      tail.appendChild(best);
       bar.appendChild(tail);
       return bar;
     }
@@ -477,6 +483,14 @@
     }
     // La pestaña Buscar pinta con esta misma función.
     window.dlRenderOptions = renderOptions;
+
+    // Un clic y listo: manda la primera de la lista ya filtrada y ordenada.
+    function bestOf(btn) {
+      var panel = panelOf(btn);
+      if (!panel) { return; }
+      var go = panel.querySelector(".dl-results .dl-go");
+      if (go) { go.click(); }
+    }
 
     function toggleChip(btn) {
       var list = FILTERS[btn.dataset.group];
@@ -552,6 +566,7 @@
       if ((b = ev.target.closest(".dl-open"))) { openBox(b); return; }
       if ((b = ev.target.closest(".dl-ep"))) { search(b); return; }
       if ((b = ev.target.closest(".dl-chip"))) { toggleChip(b); return; }
+      if ((b = ev.target.closest(".dl-best"))) { bestOf(b); return; }
       if ((b = ev.target.closest(".dl-again"))) { again(b); return; }
       if ((b = ev.target.closest(".dl-todos"))) { todoSwitch(b); return; }
       if ((b = ev.target.closest(".dl-go"))) { send(b); return; }

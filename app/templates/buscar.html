@@ -68,6 +68,10 @@
           .catch(function () { button.disabled = false; status("Falló la búsqueda.", "dl-err"); });
       }
 
+      // Viniendo de Descargas (/?q=…) se busca solo.
+      var inicial = new URLSearchParams(window.location.search).get("q");
+      if (inicial) { input.value = inicial; buscar(); }
+
       button.addEventListener("click", buscar);
       input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); buscar(); } });
     })();

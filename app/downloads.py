@@ -469,6 +469,44 @@ def qb_list(category="nas-organizer"):
     return {"ok": True, "mensaje": "", "items": items}
 
 
+def qb_health():
+    """Cómo está el motor: puerto abierto (si no, conecta a menos gente) y límites."""
+    session, error = _qb_session()
+    if not session:
+        return {"ok": False, "mensaje": error}
+    base = session.headers["Referer"]
+    try:
+        info = session.get(base + "/api/v2/transfer/info", timeout=10).json()
+        prefs = session.get(base + "/api/v2/app/preferences", timeout=10).json()
+    except (requests.RequestException, ValueError):
+        return {"ok": False, "mensaje": "No pude leer el estado de qBittorrent."}
+    estado = (info or {}).get("connection_status") or ""
+    limite = int((prefs or {}).get("dl_limit") or 0)
+    return {"ok": True, "estado": estado, "firewalled": estado == "firewalled",
+            "nodos": int((info or {}).get("dht_nodes") or 0),
+            "limite": limite,
+            "limite_label": f"{limite / 1048576:.1f} MB/s" if limite > 0 else "",
+            "mensaje": ""}
+
+
+def qb_no_limit():
+    """Quita el límite de velocidad de qBittorrent (prueba -1 y luego 0)."""
+    session, error = _qb_session()
+    if not session:
+        return {"ok": False, "mensaje": error}
+    base = session.headers["Referer"]
+    for value in (-1, 0):
+        try:
+            session.post(base + "/api/v2/app/setPreferences", timeout=10,
+                         data={"json": json.dumps({"dl_limit": value, "up_limit": value})})
+            prefs = session.get(base + "/api/v2/app/preferences", timeout=10).json() or {}
+        except (requests.RequestException, ValueError):
+            continue
+        if int(prefs.get("dl_limit") or 0) <= 0:
+            return {"ok": True, "mensaje": "Sin límite de velocidad. Ojo: qBittorrent seguirá sin bajar si el torrent no tiene semillas."}
+    return {"ok": False, "mensaje": "No pude quitar el límite."}
+
+
 def qb_action(hashes, action):
     """Pausa, reanuda o quita un torrent (sin borrar el archivo descargado)."""
     session, error = _qb_session()
@@ -476,7 +514,8 @@ def qb_action(hashes, action):
         return {"ok": False, "mensaje": error}
     base = session.headers["Referer"]
     rutas = {"pausar": "/api/v2/torrents/pause", "reanudar": "/api/v2/torrents/resume",
-             "borrar": "/api/v2/torrents/delete", "quitar": "/api/v2/torrents/delete"}
+             "borrar": "/api/v2/torrents/delete", "quitar": "/api/v2/torrents/delete",
+             "sinlimite": "/api/v2/app/setPreferences"}
     ruta = rutas.get(action)
     if not ruta:
         return {"ok": False, "mensaje": "Acción desconocida."}

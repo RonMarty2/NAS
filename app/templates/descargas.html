@@ -78,8 +78,31 @@
           aviso.className = "target-warning";
           return;
         }
-        aviso.textContent = "";
+        aviso.innerHTML = "";
         aviso.className = "meta";
+        // Por qué va lento (si va lento): puerto cerrado o un límite puesto.
+        var salud = data.salud || {};
+        if (salud.ok && salud.firewalled) {
+          var n1 = document.createElement("div");
+          n1.textContent = "⚠️ qBittorrent está sin puerto abierto (firewalled): conecta con menos " +
+            "gente y baja más lento. Abre el 6881 (TCP y UDP) en el router y en el firewall del NAS.";
+          aviso.appendChild(n1);
+        }
+        if (salud.ok && salud.limite > 0) {
+          var n2 = document.createElement("div");
+          n2.textContent = "🐢 Hay un límite de bajada de " + salud.limite_label + ". ";
+          var quitar = document.createElement("button");
+          quitar.className = "btn btn-secondary btn-sm";
+          quitar.textContent = "Quitar límite";
+          quitar.addEventListener("click", function () {
+            quitar.disabled = true;
+            fetch("/descargas/qb", { method: "POST", body: new URLSearchParams({ action: "sinlimite" }) })
+              .then(function (r) { return r.json(); })
+              .then(function (d) { aviso.insertBefore(document.createTextNode(" " + (d.mensaje || "Listo.")), aviso.firstChild); cargar(); });
+          });
+          n2.appendChild(quitar);
+          aviso.appendChild(n2);
+        }
         lista.innerHTML = "";
         vacio.hidden = data.items.length > 0;
         data.items.forEach(function (t) {
@@ -106,8 +129,12 @@
           if (!t.seeds && (t.state === "stalledDL" || t.state === "metaDL" || t.state === "error")) {
             var pista = document.createElement("div");
             pista.className = "meta";
-            pista.textContent = "Nadie lo está compartiendo todavía (0 semillas). Déjalo unos minutos; " +
-              "si sigue igual, elige otra opción con más 🌱.";
+            pista.textContent = "Nadie lo está compartiendo todavía (0 semillas). Puede aparecer alguien " +
+              "en cualquier momento, pero si en un rato sigue así, busca otra copia con más 🌱: ";
+            var otra = document.createElement("a");
+            otra.href = "/buscar?q=" + encodeURIComponent(t.name || "");
+            otra.textContent = "buscar otra opción →";
+            pista.appendChild(otra);
             card.appendChild(pista);
           }
           card.querySelectorAll("[data-act]").forEach(function (b) {
