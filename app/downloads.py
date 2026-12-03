@@ -603,6 +603,99 @@ def search_anything(text, kinds=("movie", "series")):
     return found
 
 
+# ---------------------------------------------------------------- rescate
+_HASH_RE = re.compile(r"btih:([0-9a-fA-F]{40})", re.I)
+
+
+def _hash_of(link):
+    """El infoHash de un imán (para saber qué opción es cuál)."""
+    m = _HASH_RE.search(link or "")
+    return m.group(1).lower() if m else ""
+
+
+def _probadas(tmdb_id, season, episode):
+    """Qué opciones ya se mandaron para este capítulo (para no repetir la misma)."""
+    vistas = set()
+    try:
+        for row in db.list_downloads(400):
+            if (row["tmdb_id"], row["season"], row["episode"]) != (tmdb_id, season, episode):
+                continue
+            h = _hash_of(row["link"])
+            if h:
+                vistas.add(h)
+    except Exception:  # noqa: BLE001 - sin base no se puede deduplicar, pero se sigue
+        pass
+    return vistas
+
+
+def rescatar(minutos=12, maximo=3):
+    """Cambia un torrent muerto por otra copia con semillas.
+
+    El problema real no era el botón: era que el sitio da copias sin nadie
+    compartiendo (0.0 % para siempre). Ahora, si un capítulo mandado por la app
+    lleva `minutos` sin un solo byte y sin semillas, se busca otra opción con
+    semillas > 0 y se manda; la muerta se anota «reemplazado». Se prueba cada
+    opción una sola vez (no entra en bucle).
+    """
+    from . import dota
+    if not dota.heavy_ok():
+        return {"ok": True, "cambiados": [], "mensaje": "Dota 2 abierto: no se toca nada."}
+    data = qb_list()
+    if not data.get("ok"):
+        return {"ok": False, "cambiados": [], "mensaje": data.get("mensaje") or ""}
+    muertos = []
+    for t in data.get("items") or []:
+        if t.get("progress", 0) >= 99 or (t.get("seeds") or 0) > 0:
+            continue
+        if t.get("state") not in ("stalledDL", "metaDL", "queuedDL"):
+            continue
+        # `added` viene en segundos (epoch); si no hay dato, se usa nada.
+        try:
+            edad = (time.time() - int(t.get("added_ts") or 0)) / 60
+        except (TypeError, ValueError):
+            edad = minutos
+        if t.get("added_ts") and edad < minutos:
+            continue
+        # si el enjambre dice que hay copias (aunque no esté conectado aún), se espera
+        if (item_swarm := t.get("swarm") or 0) and item_swarm > 0:
+            continue
+        muertos.append(t)
+    cambiados = []
+    for item in muertos[:maximo]:
+        h = (item.get("hash") or "").lower()
+        fila = None
+        for row in db.list_downloads(400):
+            if _hash_of(row["link"]) == h and row["tmdb_id"]:
+                fila = row
+                break
+        if not fila or not fila["season"]:
+            continue
+        if fila["status"] == "reemplazado":
+            continue
+        probadas = _probadas(fila["tmdb_id"], fila["season"], fila["episode"])
+        found = search_episode(fila["tmdb_id"], fila["season"], fila["episode"])
+        nueva = next((o for o in found.get("options") or []
+                      if (o.get("seeds") or 0) > 0 and _hash_of(o.get("link")) not in probadas), None)
+        if not nueva:
+            continue
+        result = send(nueva, kind="series", tmdb_id=fila["tmdb_id"],
+                      season=fila["season"], episode=fila["episode"])
+        if not result.get("ok"):
+            continue
+        try:
+            db.set_download_status(fila["id"], "reemplazado",
+                                   f"Sin semillas; se cambió por {nueva.get('source_label')}")
+        except Exception:  # noqa: BLE001
+            pass
+        cambiados.append({"episodio": f"T{fila['season']}E{fila['episode']}",
+                          "de": item.get("name"), "a": nueva.get("title"),
+                          "semillas": nueva.get("seeds")})
+    mensaje = ""
+    if cambiados:
+        mensaje = "; ".join(f"{c['episodio']} → {c['semillas']} semillas" for c in cambiados)
+    return {"ok": True, "cambiados": cambiados, "mensaje": mensaje}
+
+
 def missing_episodes(tmdb_id):
     """Capítulos que faltan (ni tenidos ni sin estrenar), para pintar los botones."""
     show = catalog.series_episode_detail(tmdb_id) or {}
@@ -1033,6 +1126,8 @@ def qb_list(category="nas-organizer"):
             # lo que dice el enjambre (los trackers), no solo lo que ya conectó:
             "swarm": int(t.get("num_complete") or 0),
             "swarm_peers": int(t.get("num_incomplete") or 0),
+            # cuándo se agregó (para no rescatar uno recién mandado): segundos epoch
+            "added_ts": int(t.get("added_on") or 0),
         }
         # Parado y sin avanzar: se mira si sus trackers responden (es la diferencia
         # entre «nadie lo tiene» y «la lista del sitio está muerta»).

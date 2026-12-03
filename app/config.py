@@ -88,6 +88,10 @@ DEFAULTS = {
     # Tope de peso por archivo. 0 = sin tope. Un paquete de temporada que cubre
     # varios capítulos se deja pasar aunque pese más: se mira por capítulo.
     "descarga_max_gb": "0",
+    # Mover solo lo que está seguro (identificado en TMDB, con temporada y
+    # capítulo). Sin esto todo espera un clic en Mover y Jellyfin sigue diciendo
+    # que falta aunque el capítulo ya esté bajado.
+    "auto_move": os.environ.get("NAS_AUTO_MOVE", "true"),
     # Semillas mínimas. 0 = se muestran todas (y se marca «sin semillas»).
     # Semillas mínimas. 1 = fuera lo que nadie está compartiendo (TPB y Nyaa las
     # publican; EliteTorrent no las dice y por eso no se filtra). Antes el 0 %

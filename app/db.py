@@ -586,6 +586,13 @@ def download_in_flight(tmdb_id, season, episode):
             (tmdb_id, season, episode)).fetchone()
 
 
+def set_download_status(download_id, status, message=None):
+    """Cambia el estado de una descarga enviada (p.ej. «reemplazado»)."""
+    with _lock, get_conn() as conn:
+        conn.execute("UPDATE descargas SET status=?, message=? WHERE id=?",
+                     (status, message, download_id))
+
+
 def download_not_found(tmdb_id, season, episode, days=7):
     """¿Se buscó hace poco y no había nada? (para no repetir la misma búsqueda).
 

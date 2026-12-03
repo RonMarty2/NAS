@@ -121,7 +121,11 @@ def _startup():
     comparator.recover_state()
     _start_move_worker()
     watcher.start_background()
+    auto_move_pending = getattr(watcher, "auto_move_pending", None)
+    if auto_move_pending:
+        threading.Thread(target=auto_move_pending, name="nas-auto-move", daemon=True).start()
     dota.start_background()
+    _start_rescate()
     _refresh_series_lists()
 
 
@@ -1162,6 +1166,40 @@ def download_detect():
     return JSONResponse({"folders": downloads.find_folderwatch()})
 
 
+@app.get("/descargas/rescatar")
+def download_rescue():
+    """Cambia los torrents muertos (0 semillas, 0 bytes) por otra copia con semillas.
+
+    No es un adorno: el sitio da copias sin nadie compartiendo y eso deja el
+    capítulo en 0.0 % para siempre. Corre solo cada 10 minutos mientras se pueda
+    (Dota cerrado), y también se puede pedir a mano desde Descargas.
+    """
+    return JSONResponse(downloads.rescatar())
+
+
+RESCATE_LOCK = threading.Lock()
+RESCATE_HILO = {"started": False}
+
+
+def _start_rescate():
+    """Vigía que reemplaza los torrents muertos (uno por app, cada 10 min)."""
+    with RESCATE_LOCK:
+        if RESCATE_HILO["started"]:
+            return
+        RESCATE_HILO["started"] = True
+
+    def bucle():
+        while True:
+            try:
+                if dota.enabled() and not dota.playing():
+                    downloads.rescatar()
+            except Exception:  # noqa: BLE001 - el vigía nunca debe morir
+                pass
+            time.sleep(600)
+
+    threading.Thread(target=bucle, name="nas-rescate", daemon=True).start()
+
+
 @app.get("/descargas/lista")
 def download_list(limit: int = 20):
     """Lo último que se mandó a descargar (para el panel)."""
@@ -1776,6 +1814,7 @@ def settings_save(
     descarga_calidad: str = Form("1080P"), descarga_adulto: str = Form(""),
     descarga_fuentes: str = Form("elitetorrent,nyaa,sukebei,tpb"),
     descarga_max_gb: str = Form("0"), descarga_min_semillas: str = Form("0"),
+    auto_move: str = Form(""),
     descarga_basura: str = Form("sample,trailer,muestra,teaser"),
     descarga_lote: str = Form("3"), descarga_reintento_dias: str = Form("7"),
     descarga_dota: str = Form(""),
@@ -1798,6 +1837,7 @@ def settings_save(
         "descarga_calidad": descarga_calidad, "descarga_adulto": descarga_adulto,
         "descarga_fuentes": descarga_fuentes,
         "descarga_max_gb": descarga_max_gb, "descarga_min_semillas": descarga_min_semillas,
+        "auto_move": "true" if auto_move else "false",
         "descarga_basura": descarga_basura, "descarga_lote": descarga_lote,
         "descarga_reintento_dias": descarga_reintento_dias,
         "descarga_dota": "true" if descarga_dota else "false",

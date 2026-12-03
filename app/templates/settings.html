@@ -75,6 +75,9 @@
           <input type="text" name="descarga_reintento_dias"
                  value="{{ cfg['descarga_reintento_dias'] }}" placeholder="7">
         </span></label>
+      <label class="fuente"><input type="checkbox" name="auto_move" value="true"
+        {{ 'checked' if cfg['auto_move'] not in ('0', 'false', 'no', 'off') else '' }}>
+        Mover solo lo que está seguro (si la app duda, te lo deja en la cola)</label>
       <label class="fuente"><input type="checkbox" name="descarga_dota" value="true"
         {{ 'checked' if cfg['descarga_dota'] not in ('0', 'false', 'no', 'off') else '' }}>
         Dota 2 primero: pausar los torrents mientras juegas (60 s de gracia al cerrar)</label>

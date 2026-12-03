@@ -94,6 +94,60 @@ def _enrich(item_id, path, ident):
             fields["cover_attempts"] = 0
 
     db.update_item(item_id, **fields)
+    _maybe_auto_move(item_id)
+
+
+def _maybe_auto_move(item_id):
+    """Mueve solo lo que está SEGURO (ajuste «mover automático», encendido).
+
+    Antes todo pasaba por la cola y había que pulsar Mover: el capítulo estaba
+    bajado, Jellyfin seguía diciendo que falta y parecía que no había descargado
+    nada. Aquí se mueve únicamente cuando la app no tiene dudas: TMDB lo
+    identificó, hay temporada y capítulo (o es película), tiene destino y no es
+    basura. Si hay cualquier duda, se queda en la cola como siempre.
+    """
+    raw = str(config.get("auto_move") or "true").strip().lower()
+    if raw in ("0", "false", "no", "off"):
+        return
+    fila = db.get_item(item_id)
+    if not fila:
+        return
+    item = dict(fila)          # sqlite3.Row no tiene .get()
+    if item["status"] != "pending" or item.get("error"):
+        return
+    if not item.get("tmdb_id"):
+        return
+    if item["media_type"] not in ("movie", "series"):
+        return
+    if item["media_type"] == "series" and not (item.get("season") and item.get("episode")):
+        return
+    try:
+        from . import main as _main        # import tardío: main importa watcher
+        db.update_item(item_id, status="processing", error=None)
+        _main._queue_move(item_id, on_existing="rename")
+    except Exception as exc:  # noqa: BLE001 - si el worker no está, se mueve a mano
+        db.update_item(item_id, status="pending", error=f"auto-move: {exc}")
+        pass
+
+
+def auto_move_pending():
+    """Mueve los que quedaron esperando un clic y ya están seguros.
+
+    Al arrancar (y en cada escaneo) se repasa lo pendiente: si la app lo tiene
+    identificado y sin dudas, va a la biblioteca sin que nadie pulse nada. Lo
+    dudoso se queda como estaba.
+    """
+    movidos = 0
+    try:
+        for fila in db.list_items(status="pending") or []:
+            item = dict(fila)
+            if item.get("error"):
+                continue
+            _maybe_auto_move(item["id"])
+            movidos += 1
+    except Exception:  # noqa: BLE001 - al arrancar nunca se cae la app por esto
+        pass
+    return movidos
 
 
 def _process_file(path):
