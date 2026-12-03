@@ -1,6 +1,7 @@
 # NAS Organizer: reglas de esta carpeta
 
-Estado y arquitectura: `BITACORA.md`. Compresión de películas: `PLAN_COMPRESION.md`.
+Estado y arquitectura: `BITACORA.md`. Compresión: `PLAN_COMPRESION.md`. Descargas: `PLAN_DESCARGAS.md`.
+Pendientes abiertos (03-12-2026): final de la entrada 2026-12-02 de `BITACORA.md`.
 
 ## Dota 2 primero (pedido de Ronald, 29-11-2026)
 «Ten cuidado con lo que hagamos, no debe lentear para nada mi juego Dota 2 cuando esté jugando».
