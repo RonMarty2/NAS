@@ -19,6 +19,7 @@
     {% endif %}
 
     <div id="aviso" class="meta"></div>
+    <div id="resumen" class="dl-resumen" hidden></div>
     <div id="lista" class="dl-live"></div>
     <p class="meta" id="vacio" hidden>No hay descargas en curso.</p>
 
@@ -70,6 +71,8 @@
 
   <style>
     .dl-live { display: flex; flex-direction: column; gap: 10px; }
+    .dl-resumen { padding: 10px 14px; border-radius: 12px; font-size: 0.92rem;
+                  background: rgba(229,9,20,0.14); border: 1px solid rgba(229,9,20,0.35); }
     .dl-card { padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,0.04);
                border: 1px solid rgba(255,255,255,0.10); }
     .dl-card h3 { margin: 0 0 6px; font-size: 0.95rem; word-break: break-word; }
@@ -89,6 +92,7 @@
   <script>
     (function () {
       var lista = document.getElementById("lista");
+      var resumen = document.getElementById("resumen");
       var vacio = document.getElementById("vacio");
       var aviso = document.getElementById("aviso");
 
@@ -161,6 +165,31 @@
         }
         lista.innerHTML = "";
         vacio.hidden = data.items.length > 0 || (data.directas || []).length > 0;
+        // Resumen de arriba: a cuánto va todo junto y cuánto falta.
+        (function () {
+          var r = data.resumen || {};
+          if (!r.activos) { resumen.hidden = true; resumen.textContent = ""; return; }
+          var tam = function (n) {
+            n = n || 0;
+            if (n >= 1073741824) { return (n / 1073741824).toFixed(1) + " GB"; }
+            if (n >= 1048576) { return (n / 1048576).toFixed(1) + " MB"; }
+            if (n >= 1024) { return (n / 1024).toFixed(0) + " KB"; }
+            return n + " B";
+          };
+          var tiempo = function (s) {
+            s = Math.max(0, Math.round(s || 0));
+            if (!s) { return ""; }
+            var h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+            return h ? (h + " h " + m + " min") : (m + " min");
+          };
+          var partes = ["⬇ " + r.bajando + " de " + r.activos + " bajando"];
+          if (r.velocidad) { partes.push(tam(r.velocidad) + "/s"); }
+          else { partes.push("sin velocidad ahora mismo"); }
+          if (r.falta) { partes.push("faltan " + tam(r.falta)); }
+          if (r.eta) { partes.push("≈ " + tiempo(r.eta)); }
+          resumen.textContent = partes.join(" · ");
+          resumen.hidden = false;
+        })();
         (data.directas || []).forEach(function (d) {
           var tam = function (n) {
             n = n || 0;

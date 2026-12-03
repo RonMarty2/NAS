@@ -1243,7 +1243,19 @@ def qb_list(category="nas-organizer"):
             item["trackers"] = qb_tracker_state(session, item["hash"])
         items.append(item)
     items.sort(key=lambda x: x["progress"])
-    return {"ok": True, "mensaje": "", "items": items}
+    # Resumen para la cabecera: cuántos, a cuánto va y cuánto falta. Sin esto
+    # hay que sumar a ojo tarjeta por tarjeta.
+    activos = [i for i in items if i["progress"] < 100]
+    velocidad = sum(i["speed"] for i in activos)
+    falta = sum(max(0, i["size"] - i["done"]) for i in activos)
+    resumen = {
+        "activos": len(activos),
+        "bajando": sum(1 for i in activos if i["speed"] > 0),
+        "velocidad": velocidad,
+        "falta": falta,
+        "eta": int(falta / velocidad) if velocidad else 0,
+    }
+    return {"ok": True, "mensaje": "", "items": items, "resumen": resumen}
 
 
 def qb_health():
