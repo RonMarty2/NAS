@@ -963,6 +963,21 @@ def missing_page(request: Request):
     })
 
 
+def _duracion(segundos):
+    """«3 min», «1 h 20 min» a partir de segundos (vacío si no se sabe)."""
+    try:
+        segundos = int(segundos)
+    except (TypeError, ValueError):
+        return ""
+    if segundos <= 0 or segundos > 604800:
+        return ""
+    if segundos < 90:
+        return f"{segundos} s"
+    if segundos < 5400:
+        return f"{round(segundos / 60)} min"
+    return f"{segundos // 3600} h {(segundos % 3600) // 60} min"
+
+
 def _size_label(size):
     """Tamaño legible (1,45 GB / 290 MB)."""
     try:
@@ -990,8 +1005,10 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
                     kind: str = Form("series")):
     """Busca opciones para un capítulo (o una película) y las devuelve ordenadas."""
     if kind in ("movie", "any"):
-        found = downloads.search_movie(title, year or None, extra=q.strip(),
-                                       kinds=("movie", "series") if kind == "any" else ("movie",))
+        if kind == "any":
+            found = downloads.search_anything(title, kinds=("movie", "series"))
+        else:
+            found = downloads.search_movie(title, year or None, extra=q.strip(), kinds=("movie",))
     else:
         found = downloads.search_episode(tmdb_id, season, episode, extra=q.strip())
     options = []
@@ -1409,6 +1426,35 @@ def health_delete(path: str = Form("")):
 
 
 # ---------------- Lista de deseos ----------------
+
+@app.get("/descargas", response_class=HTMLResponse)
+def downloads_page(request: Request):
+    """Lo que se está bajando (con progreso) y lo que se mandó desde la app."""
+    return templates.TemplateResponse(request, "descargas.html", {
+        "request": request, "tabs": TABS, "active": "descargas", "page": "descargas",
+        "tab_counts": db.pending_counts(), **_base_context(),
+        "motor": (config.get("descarga_motor") or "carpeta"),
+        "enviadas": [dict(r) for r in db.list_downloads(30)],
+    })
+
+
+@app.get("/descargas/qb")
+def downloads_qb():
+    """Estado en vivo de qBittorrent (lo consulta la página cada pocos segundos)."""
+    data = downloads.qb_list()
+    for item in data.get("items", []):
+        item["size_label"] = _size_label(item.get("size"))
+        item["done_label"] = _size_label(item.get("done"))
+        item["speed_label"] = (f"{item['speed'] / 1048576:.1f} MB/s" if item.get("speed") else "")
+        item["eta_label"] = _duracion(item.get("eta") or 0)
+    return JSONResponse(data)
+
+
+@app.post("/descargas/qb")
+def downloads_qb_action(hashes: str = Form(""), action: str = Form("")):
+    """Pausar, reanudar o quitar una descarga."""
+    return JSONResponse(downloads.qb_action(hashes, action))
+
 
 @app.get("/buscar", response_class=HTMLResponse)
 def search_any_page(request: Request):

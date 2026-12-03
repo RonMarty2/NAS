@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="album-page">
+    <section class="album-hero">
+      <div class="album-title">
+        <span class="album-kicker">Descargas</span>
+        <h1>Lo que se está bajando</h1>
+        <p>Aquí ves el avance, cuánto falta y puedes pausar o quitar una descarga.
+          Al terminar, el archivo aparece en la bandeja para moverlo a Jellyfin.</p>
+      </div>
+    </section>
+
+    {% if motor != 'qbittorrent' %}
+      <div class="target-warning">
+        <strong>Estás usando «{{ motor }}»</strong>
+        <span>Para ver el progreso aquí, elige <strong>qBittorrent</strong> en
+          <a href="/settings">Ajustes → Descargas desde la app</a>.</span>
+      </div>
+    {% endif %}
+
+    <div id="aviso" class="meta"></div>
+    <div id="lista" class="dl-live"></div>
+    <p class="meta" id="vacio" hidden>No hay descargas en curso.</p>
+
+    <section class="album-section" style="margin-top:22px">
+      <div class="album-section-head">
+        <h2>Lo que mandé desde la app</h2>
+        <span>{{ enviadas|length }} última(s)</span>
+      </div>
+      {% if enviadas %}
+        <div class="dl-hist">
+          {% for d in enviadas %}
+            <div class="dl-hist-row">
+              <strong>{{ d.title or d.release }}</strong>
+              <small>
+                {% if d.season and d.episode %}T{{ d.season }}E{{ d.episode }} · {% endif %}
+                {% if d.audio %}latino/castellano: {{ d.audio }}{% endif %}
+                {% if d.quality %} · {{ d.quality }}{% endif %}
+                · {{ d.created_at }}
+              </small>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="empty">Todavía no mandaste nada desde la app.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <style>
+    .dl-live { display: flex; flex-direction: column; gap: 10px; }
+    .dl-card { padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,0.04);
+               border: 1px solid rgba(255,255,255,0.10); }
+    .dl-card h3 { margin: 0 0 6px; font-size: 0.95rem; word-break: break-word; }
+    .dl-bar { height: 9px; border-radius: 999px; background: rgba(255,255,255,0.10); overflow: hidden; }
+    .dl-bar span { display: block; height: 100%; background: #e50914; }
+    .dl-card small { display: block; margin-top: 6px; opacity: 0.85; }
+    .dl-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .dl-hist { display: flex; flex-direction: column; gap: 6px; }
+    .dl-hist-row { padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.03); }
+    .dl-hist-row small { display: block; opacity: 0.8; }
+  </style>
+
+  <script>
+    (function () {
+      var lista = document.getElementById("lista");
+      var vacio = document.getElementById("vacio");
+      var aviso = document.getElementById("aviso");
+
+      function render(data) {
+        if (!data.ok) {
+          aviso.textContent = data.mensaje || "No pude leer qBittorrent.";
+          aviso.className = "target-warning";
+          return;
+        }
+        aviso.textContent = "";
+        aviso.className = "meta";
+        lista.innerHTML = "";
+        vacio.hidden = data.items.length > 0;
+        data.items.forEach(function (t) {
+          var card = document.createElement("div");
+          card.className = "dl-card";
+          var extra = [];
+          if (t.speed_label) { extra.push("⬇ " + t.speed_label); }
+          if (t.eta_label) { extra.push("faltan " + t.eta_label); }
+          if (t.seeds) { extra.push(t.seeds + " semillas"); }
+          card.innerHTML =
+            "<h3></h3>" +
+            '<div class="dl-bar"><span style="width:' + Math.max(1, t.progress) + '%"></span></div>' +
+            "<small>" + t.progress.toFixed(1) + " % · " + (t.done_label || "") + " de " +
+            (t.size_label || "") + (extra.length ? " · " + extra.join(" · ") : "") + "</small>" +
+            '<div class="dl-actions">' +
+            '<button class="btn btn-secondary btn-sm" data-act="pausar">⏸ Pausar</button>' +
+            '<button class="btn btn-secondary btn-sm" data-act="reanudar">▶ Reanudar</button>' +
+            '<button class="btn btn-danger btn-sm" data-act="borrar">✕ Quitar</button>' +
+            "</div>";
+          card.querySelector("h3").textContent = t.name;
+          card.querySelectorAll("[data-act]").forEach(function (b) {
+            b.addEventListener("click", function () {
+              var action = b.dataset.act;
+              if (action === "borrar" && !confirm("¿Quitar esta descarga de la lista? (el archivo ya bajado no se borra)")) { return; }
+              b.disabled = true;
+              var body = new URLSearchParams({ hashes: t.hash, action: action });
+              fetch("/descargas/qb", { method: "POST", body: body })
+                .then(function (r) { return r.json(); })
+                .then(function () { setTimeout(cargar, 800); })
+                .catch(function () { b.disabled = false; });
+            });
+          });
+          lista.appendChild(card);
+        });
+      }
+
+      function cargar() {
+        fetch("/descargas/qb").then(function (r) { return r.json(); }).then(render)
+          .catch(function () { aviso.textContent = "No pude leer qBittorrent."; });
+      }
+
+      cargar();
+      setInterval(cargar, 5000);
+    })();
+  </script>
+{% endblock %}

@@ -171,6 +171,24 @@ def search_movie(title, year=None, extra="", kinds=("movie",)):
     return {"titles": titles, "queries": queries, "options": options}
 
 
+def search_anything(text, kinds=("movie", "series")):
+    """Busqueda libre: si no hay coincidencia, devuelve lo que el sitio tenga.
+
+    Mejor mostrar opciones «parecidas» que dejar al usuario con un «no encontré»
+    cuando el sitio nombra las cosas de otra forma.
+    """
+    found = search_movie(text, None, extra="", kinds=kinds)
+    if found["options"]:
+        return found
+    try:
+        crudos = sources.search(text)[:8]
+    except Exception:  # noqa: BLE001 - una fuente caida no debe romper la pagina
+        crudos = []
+    found["options"] = order(crudos)
+    found["aproximado"] = bool(crudos)
+    return found
+
+
 def missing_episodes(tmdb_id):
     """Capítulos que faltan (ni tenidos ni sin estrenar), para pintar los botones."""
     show = catalog.series_episode_detail(tmdb_id) or {}
@@ -326,6 +344,59 @@ def send_qbittorrent(link, name=None, category="nas-organizer"):
     except requests.RequestException as exc:
         return {"ok": False, "mensaje": f"qBittorrent no aceptó la descarga: {exc}"}
     return {"ok": True, "mensaje": "Enviado a qBittorrent."}
+
+
+def qb_list(category="nas-organizer"):
+    """Lo que esta bajando (y lo recien terminado) segun qBittorrent."""
+    session, error = _qb_session()
+    if not session:
+        return {"ok": False, "mensaje": error, "items": []}
+    base = session.headers["Referer"]
+    try:
+        r = session.get(base + "/api/v2/torrents/info", timeout=15, params={"category": category})
+        r.raise_for_status()
+        data = r.json()
+    except (requests.RequestException, ValueError) as exc:
+        return {"ok": False, "mensaje": f"No pude leer las descargas: {exc}", "items": []}
+    items = []
+    for t in data if isinstance(data, list) else []:
+        progress = float(t.get("progress") or 0)
+        size = int(t.get("size") or 0)
+        items.append({
+            "hash": t.get("hash"),
+            "name": t.get("name") or "",
+            "progress": round(progress * 100, 1),
+            "size": size,
+            "done": int(size * progress),
+            "speed": int(t.get("dlspeed") or 0),
+            "eta": int(t.get("eta") or 0),
+            "state": t.get("state") or "",
+            "seeds": t.get("num_seeds") or 0,
+        })
+    items.sort(key=lambda x: x["progress"])
+    return {"ok": True, "mensaje": "", "items": items}
+
+
+def qb_action(hashes, action):
+    """Pausa, reanuda o quita un torrent (sin borrar el archivo descargado)."""
+    session, error = _qb_session()
+    if not session:
+        return {"ok": False, "mensaje": error}
+    base = session.headers["Referer"]
+    rutas = {"pausar": "/api/v2/torrents/pause", "reanudar": "/api/v2/torrents/resume",
+             "borrar": "/api/v2/torrents/delete"}
+    ruta = rutas.get(action)
+    if not ruta:
+        return {"ok": False, "mensaje": "Acción desconocida."}
+    datos = {"hashes": hashes}
+    if action == "borrar":
+        datos["deleteFiles"] = "false"
+    try:
+        r = session.post(base + ruta, timeout=15, data=datos)
+        r.raise_for_status()
+    except requests.RequestException as exc:
+        return {"ok": False, "mensaje": f"qBittorrent no respondió: {exc}"}
+    return {"ok": True, "mensaje": "Listo."}
 
 
 def send(option, kind="series", tmdb_id=None, season=None, episode=None, link=None):

@@ -77,6 +77,7 @@
       var box = btn.closest(".dl-box");
       if (!panel.hidden) { panel.hidden = true; return; }
       panel.hidden = false;
+      if (panel.scrollIntoView) { panel.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
       if (panel.dataset.loaded) { return; }
       panel.dataset.loaded = "1";
       if ((box.dataset.kind || "series") === "series") {
@@ -197,6 +198,14 @@
         size: btn.dataset.size, season: panel.dataset.season || 0, episode: panel.dataset.episode || 0
       }).then(function (res) {
         status(panel, res.mensaje || (res.ok ? "Enviado." : "No se pudo enviar."), res.ok ? "dl-ok" : "dl-err");
+        if (res.ok) {
+          var link = document.createElement("a");
+          link.href = "/descargas";
+          link.textContent = "Ver progreso en Descargas →";
+          link.style.display = "inline-block";
+          link.style.marginTop = "6px";
+          panel.appendChild(link);
+        }
         btn.textContent = res.ok ? "✔ Enviado" : "Bajar";
         btn.disabled = !res.ok;
       }).catch(function () {
