@@ -12,6 +12,7 @@ Dos piezas:
 
 El usuario siempre elige: aquí no se descarga nada sin una opción concreta.
 """
+import json
 import os
 import re
 import time
@@ -180,7 +181,17 @@ def test_sender():
     motor = (config.get("descarga_motor") or "carpeta").strip().lower()
     if motor == "qbittorrent":
         session, error = _qb_session()
-        return {"ok": bool(session), "mensaje": "qBittorrent responde bien." if session else error}
+        if not session:
+            return {"ok": bool(session), "mensaje": error}
+        version = ""
+        try:
+            version = (session.get(session.headers["Referer"] + "/api/v2/app/version",
+                                   timeout=10).text or "").strip()
+        except requests.RequestException:
+            pass
+        if not version or "<" in version or len(version) > 40:
+            version = ""
+        return {"ok": True, "mensaje": f"qBittorrent responde bien{f' (versión {version})' if version else ''}."}
     target = crawljob_dir()
     if not target:
         return {"ok": False, "mensaje": "Falta la carpeta que vigila JDownloader."}
@@ -245,10 +256,21 @@ def _qb_session():
     return session, ""
 
 
+def _qb_prefs(session):
+    """Que qBittorrent deje de sembrar al terminar: la app mueve el archivo a la biblioteca."""
+    try:
+        session.post(session.headers["Referer"] + "/api/v2/app/setPreferences", timeout=10,
+                     data={"json": json.dumps({"max_ratio_enabled": True, "max_ratio": 0.0,
+                                                "max_ratio_act": 0})})
+    except requests.RequestException:
+        pass
+
+
 def send_qbittorrent(link, name=None, category="nas-organizer"):
     session, error = _qb_session()
     if not session:
         return {"ok": False, "mensaje": error}
+    _qb_prefs(session)
     try:
         r = session.post(session.headers["Referer"] + "/api/v2/torrents/add", timeout=20, data={
             "urls": link,

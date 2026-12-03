@@ -1,0 +1,22 @@
+services:
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    restart: unless-stopped
+    environment:
+      # root para no pelearse con permisos dentro del NAS (la app también corre así).
+      - PUID=0
+      - PGID=0
+      - TZ=America/Mexico_City
+      # Puerto de la página de qBittorrent (se abre en el navegador).
+      - WEBUI_PORT=8085
+    ports:
+      - "8085:8085"       # página web
+      - "6881:6881"       # torrents
+      - "6881:6881/udp"   # torrents
+    volumes:
+      # Se monta /volume1 CON LA MISMA RUTA que en el NAS: así la app le puede
+      # pedir que guarde en la misma carpeta de descargas que ya vigila.
+      - /volume1:/volume1
+      # Configuración de qBittorrent (no borrar).
+      - /volume1/docker/qbittorrent/config:/config
