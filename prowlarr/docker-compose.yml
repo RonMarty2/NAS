@@ -1,0 +1,23 @@
+services:
+  prowlarr:
+    # Un contenedor con MUCHOS indexadores (públicos y privados) detrás de una sola
+    # API. Es la forma de tener "mejores fuentes" sin que la app raspe 15 sitios:
+    # Prowlarr se encarga de los dominios que cambian y de los captcha conocidos.
+    # La app ya lo usa: Ajustes → Prowlarr (dirección + API key).
+    # Mantenido por LinuxServer; no pide placa ni cuenta.
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    restart: unless-stopped
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=America/Mexico_City
+    ports:
+      - "9696:9696"       # página web (ahí se agregan los indexadores)
+    volumes:
+      # Configuración e indexadores (no borrar).
+      - /volume1/docker/prowlarr/config:/config
+    # OJO (receta del NAS): en Container Manager se pega este archivo en UNA SOLA
+    # LÍNEA JSON, o se come la sangría y falla con «Property X is not allowed».
+    # Línea lista para pegar:
+    # {"services":{"prowlarr":{"image":"lscr.io/linuxserver/prowlarr:latest","container_name":"prowlarr","restart":"unless-stopped","environment":["PUID=0","PGID=0","TZ=America/Mexico_City"],"ports":["9696:9696"],"volumes":["/volume1/docker/prowlarr/config:/config"]}}}
