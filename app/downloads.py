@@ -933,8 +933,8 @@ def save_path_ok(path):
     path = (path or "").strip()
     if not path.startswith("/"):
         return False
-    if re.match(r"^/[A-Za-z]:", path) or "\\\\" in path:
-        return False
+    if re.search(r"/[A-Za-z]:/", path) or "\\\\" in path:
+        return False       # /downloads/C:/… también es una ruta de Windows
     return True
 
 
