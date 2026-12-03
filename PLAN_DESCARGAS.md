@@ -42,6 +42,22 @@ Todo contra la app viva (`:8678`) y el motor real (`:8085`), con Dota cerrado.
 9. **Dota**: no hay límite ni pausa automática al abrir el juego.
 10. **Sin login** (riesgo ya conocido).
 
+## Estado al 2026-12-04 (tarde): fases A-D implementadas y probadas
+
+Con la app nueva corriendo en el PC contra el qBittorrent real del NAS:
+
+| Fase | Estado | Prueba |
+|---|---|---|
+| A | **hecha** | Big Bang T7E6: 31 opciones (antes 0); Sobrenatural 22; La Niñera 5; El Chavo: paquete que cubre 6; envio real a 1.1 MB/s |
+| B | **hecha** | «Bajar los N» por temporada, sin repetir lo que va ni un «no encontrado» de <7 dias |
+| C | **hecha (falta elegir fuentes)** | Prowlarr listo (URL+key, vacio = no se usa); descarga directa http con reanudacion, probada; «pegar enlace» en Descargas |
+| D | **hecha** | Dota: pausa y reanuda (probado simulando partida); vale para varias maquinas; login opcional |
+
+Falta el paso manual: reconstruir la imagen en el NAS (Container Manager → Detener →
+Limpiar → borrar imagen → Construir). Y decidir la Fase C de verdad: Prowlarr
+(contenedor) o raspar 2-3 sitios hispanos, que es lo que falta para series viejas
+españolas que no están en las cuatro fuentes públicas.
+
 ## Plan revisado (por clases, en orden de lo que desbloquea)
 
 **Fase A — que encuentre (sin esto no hay nada que descargar).**

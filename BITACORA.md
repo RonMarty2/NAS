@@ -523,23 +523,66 @@ nada: cada punto salio de una consulta o de leer el codigo.
 El plan por fases quedo en `PLAN_DESCARGAS.md` (Fase A: que encuentre; B: lotes; C: mas fuentes y
 DDL; D: Dota y login).
 
-### Pendiente para manana (bugs conocidos)
-1. **Buscador (Fase A)**: consultas por clase (titulo local + original × `7x06`/`S07E06`/
-   `Temporada N`), poblar `original_title`, no cachear vacios, paquete de temporada etiquetado,
-   tope de peso/semillas/`sample`. Hoy 4 de 4 series reales dan 0 opciones.
-2. **Fin de punta a punta**: cuando termine una descarga, verla llegar a la bandeja y moverse a
-   Jellyfin (el envio y el progreso ya estan probados).
-3. **Aladdin**: confirmar que al reabrir Faltantes ya no sale; si sigue, su carpeta nunca se
+### Sesion 2026-12-04 (tarde): las cuatro fases hechas y probadas contra el NAS
+
+Implementado en `main` (commits af2b5b9 y siguientes) y probado con la app nueva
+corriendo en el PC contra el qBittorrent real del NAS (5.3.1), no en teoria:
+
+- **A, consultas por clase**: cada sitio en su formato (`S07E06` para TPB/Nyaa,
+  `7x06` para EliteTorrent) y con los dos nombres (de casa y original). Medido:
+  Big Bang T7E6 **31 opciones** (antes 0), Sobrenatural 22, La Niñera 5, El Chavo
+  el paquete que cubre sus 6. Segundo intento con nombre corto si no hay nada.
+- **A, paquetes**: `Temporada 3`, `S02`, `8va`, `1 y 2 temporada`, `Primera Y
+  Segunda Temporada`, `Temporadas 1 a 3`; se etiquetan («cubre N que te faltan»)
+  y no cuelan de otra temporada. Nombre comparado por prefijo (The Killer Nanny no
+  es The Nanny).
+- **A, filtros y cache**: tope de peso por capitulo, semillas minimas, fuera
+  `sample`/`trailer`; el vacio se guarda 60 s (antes 10 min) y por fuente; turno y
+  reintento por sitio (apibay devolvia vacio en rafaga). Mensaje con nombre cuando
+  no hay nada: «Encontraron algo (EliteTorrent 14) pero…; no tienen nada: Nyaa».
+- **Envio real**: busque T7E06, mande la mejor opcion y el NAS bajo a 1.1 MB/s
+  (801 MB, ETA 14 min).
+- **B, lote**: «Bajar los N» por temporada; no repite lo que ya va ni un «no
+  encontrado» de los ultimos 7 dias; el paquete se manda una sola vez.
+- **C**: Prowlarr como fuente opcional (URL + API key, Ajustes) y descarga directa
+  http con reanudacion (`app/ddl.py`), probada bajando un archivo real. «Pegar
+  enlace» (iman/.torrent/http) en la pestana Descargas.
+- **D, Dota 2**: `POST /dota` con el nombre de la maquina; el agente (`dota_agent.py`)
+  lo llama cada minuto desde el PC (tarea programada «NAS Organizer - aviso Dota 2»,
+  cada minuto; sin permisos de admin se crea asi). Probado simulando una partida: 5
+  torrents pausados y reanudados 60 s despues. **Vale para cualquier maquina**: si
+  el portatil tambien juega, se copia el mismo agente alla y avisa con su nombre.
+- **D, login** opcional por cabecera Basic (vacio = sin contrasena).
+- **Arreglo de paso**: en qBittorrent 5 `pause`/`resume` dieron 404 (se llaman
+  `stop`/`start`): el boton Pausar no hacia nada en el NAS. Se probaron las dos
+  formas y los estados nuevos (`stoppedDL`/`stoppedUP`).
+- `tests/test_reconocimiento.py`: **121 bien, 0 mal** (12 casos nuevos).
+
+**Falta el paso manual**: el NAS sigue con la imagen vieja. Container Manager →
+proyecto `nas-organizer` → **Detener → Limpiar → borrar la imagen → Construir**.
+
+**Visto y sin cerrar**: 5 torrents viejos en 0 % (Aida 10x35 y 11x35, «La joya del
+Nilo», dos del 30-11). Sus imanes traen la lista de trackers de 2009, muerta. Con la
+imagen nueva sale «🔧 Arreglar trackers» y «buscar otra opcion» en cada tarjeta.
+
+### Pendientes abiertos (04-12-2026, al cerrar)
+1. **Reconstruir la imagen en el NAS** (manual, Container Manager): Detener → Limpiar → borrar la
+   imagen → Construir. Todo lo de la sesion de hoy (y lo de anoche: trackers, cola, `swarm`) vive
+   en `main` pero el NAS corre la imagen del 03-12.
+2. **Fin de punta a punta**: el envio y el progreso ya estan probados (1.1 MB/s real). Falta ver un
+   capitulo terminar, llegar a la bandeja, moverse a Jellyfin y dejar de aparecer en Faltantes.
+3. **5 torrents en 0 %** (Aida 10x35 y 11x35, «La joya del Nilo» y dos del 30-11): sus imanes traen
+   la lista de trackers de 2009, muerta. Con la imagen nueva: «🔧 Arreglar trackers» en la tarjeta, o
+   quitar y buscar otra opcion.
+4. **Aviso al terminar** (no solo al llegar a la bandeja) y contador en la pestana Descargas.
+5. **Aladdin**: confirmar que al reabrir Faltantes ya no sale; si sigue, su carpeta nunca se
    importo y hay que agregarla a las raices/importar una vez.
-4. **Archivos rotos** (pantalla Salud): todavia no tienen boton ⬇ (falta conectarlo, es lo mismo
-   que ya tienen las peliculas).
-5. **Lote**: «bajar los N que faltan» de una serie entera (hoy es capitulo por capitulo).
-6. **Motor carpeta (JDownloader)**: `/descargas/detectar` devuelve `[]`; confirmar si JD sigue en
-   el NAS o pasar a descarga directa http.
-7. Aviso al terminar (desde qBittorrent, no solo al llegar a la bandeja) y contador en la pestana
-   Descargas.
-8. **Dota**: limite/pausa automatica mientras `dota2.exe` este abierto (hoy no hay nada en `app/`).
-9. Reconstruir la imagen: los cambios de anoche (trackers, cola, `swarm`) no estan en el NAS.
+6. **Archivos rotos** (pantalla Salud): todavia no tienen boton ⬇.
+7. **Agente de Dota en el portatil** (si Ronald juega ahi): copiar `dota_agent.py` y crear la misma
+   tarea; avisa con el nombre de su maquina y la app ya entiende varias.
+8. **JDownloader**: sigue sin carpeta vigilada (`/descargas/detectar` = `[]`). Ya no estorba (si no
+   hay carpeta, la app usa qBittorrent), pero si se quiere DDL con JD hay que arreglarlo o usar la
+   descarga directa nueva.
 
 ### Sesion 2026-12-03: el panel se ve entero y las opciones se reconocen
 - **Bug (foto del telefono):** en Faltantes/Catalogo el panel de descargas quedaba cortado y el
