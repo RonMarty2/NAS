@@ -80,6 +80,10 @@
               </div>
               <strong>{{ item.title }}</strong>
               <small>{{ item.year or "" }}{% if item.media_type == "series" %} · Serie{% endif %}</small>
+              <div class="dl-box" data-kind="{{ 'series' if item.media_type == 'series' else 'any' }}" data-title="{{ item.title }}" data-year="{{ item.year or '' }}">
+                <button type="button" class="btn btn-primary dl-open">⬇ Descargar</button>
+                <div class="dl-panel" hidden></div>
+              </div>
               <form method="post" action="/wishlist/remove">
                 <input type="hidden" name="item_id" value="{{ item.id }}">
                 <button type="submit" class="btn btn-secondary">Quitar</button>
@@ -95,4 +99,5 @@
       {% endif %}
     </section>
   </div>
+  {% include "descargas_panel.html" %}
 {% endblock %}

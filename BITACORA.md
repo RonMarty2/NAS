@@ -426,6 +426,10 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
 - Dos motores de envio: **carpeta** (escribe un `.crawljob` donde JDownloader lo recoge; no pide
   claves) y **qBittorrent** (API web, con progreso). Se elige en Ajustes; el boton «Buscar en el
   NAS» localiza la carpeta `folderwatch` de JDownloader.
+- Tambien sirve fuera de Faltantes: peliculas de sagas que faltan, la seccion «ya las tienes para
+  mejorar» (baja una version latino/1080p y luego la app avisa que el destino ya existe para
+  reemplazar) y la lista de Deseos. El panel de elegir opcion es uno solo (`descargas_panel.html`)
+  y entiende series, peliculas y anime (una serie es una serie, con o sin dibujos).
 - Falta: que Ronald ponga la carpeta de JDownloader (o instale qBittorrent) y probar con un
   capitulo real desde el NAS. Despues: progreso en el panel, peliculas de sagas y Deseos con el
   mismo boton, y aviso al terminar.

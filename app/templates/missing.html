@@ -67,6 +67,10 @@
               <strong>{{ m.title }}</strong>
               <small>{{ m.year or "" }} · {{ m.collection }}</small>
               <button type="button" class="btn btn-secondary copy-btn" data-copy="{{ m.title }}{% if m.year %} {{ m.year }}{% endif %}">📋 Copiar nombre</button>
+              <div class="dl-box" data-kind="movie" data-title="{{ m.title }}" data-year="{{ m.year or '' }}">
+                <button type="button" class="btn btn-primary dl-open">⬇ Descargar</button>
+                <div class="dl-panel" hidden></div>
+              </div>
             </article>
           {% endfor %}
         </div>
@@ -182,6 +186,10 @@
                 {% endfor %}
               </div>
               <button type="button" class="btn btn-secondary copy-btn" data-copy="{{ u.title }}{% if u.year %} {{ u.year }}{% endif %} 1080p Latino">📋 Copiar para buscar</button>
+              <div class="dl-box" data-kind="movie" data-title="{{ u.title }}" data-year="{{ u.year or '' }}">
+                <button type="button" class="btn btn-primary dl-open">⬇ Bajar una mejor versión</button>
+                <div class="dl-panel" hidden></div>
+              </div>
               {% if u.path %}
                 <a class="fix-link" href="/catalog/fix?path={{ u.path|urlencode }}&media_type=movie">✏️ Cambiar etiqueta</a>
               {% endif %}
@@ -345,183 +353,5 @@
         return ok;
       }
     }
-  <style>
-    .dl-box { margin-top: 8px; }
-    .dl-panel { margin-top: 10px; padding: 12px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); }
-    .dl-status { font-size: 0.86rem; opacity: 0.85; margin-bottom: 8px; }
-    .dl-season { margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .dl-season strong { min-width: 42px; font-size: 0.84rem; opacity: 0.85; }
-    .dl-ep { border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); color: inherit;
-             border-radius: 8px; padding: 6px 11px; font-weight: 700; cursor: pointer; }
-    .dl-ep:hover { background: rgba(229,9,20,0.28); border-color: #e50914; }
-    .dl-ep.on { background: #e50914; border-color: #e50914; color: #fff; }
-    .dl-opt { display: flex; gap: 10px; align-items: center; justify-content: space-between;
-              padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); margin-bottom: 6px; }
-    .dl-opt-main { min-width: 0; }
-    .dl-opt-main strong { display: block; font-size: 0.9rem; }
-    .dl-opt-main small { opacity: 0.8; }
-    .dl-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 0.72rem;
-              font-weight: 800; margin-right: 4px; background: rgba(255,255,255,0.10); }
-    .dl-tag.latino { background: rgba(63,185,80,0.22); color: #7fdc96; }
-    .dl-tag.castellano { background: rgba(210,153,34,0.22); color: #f0c05a; }
-    .dl-searchy { display: flex; gap: 6px; margin: 8px 0; }
-    .dl-searchy input { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px;
-              border: 1px solid rgba(255,255,255,0.18); background: rgba(0,0,0,0.25); color: inherit; }
-    .dl-ok { color: #7fdc96; font-weight: 700; }
-    .dl-err { color: #ff8a8a; font-weight: 700; }
-  </style>
-
-  <script>
-  // Descargar un capítulo que falta: elegir temporada/capítulo, buscar y elegir la opción.
-  (function () {
-    var AUDIO = { latino: "Latino", castellano: "Castellano", vose: "Subtitulado" };
-
-    function post(url, data) {
-      var body = new URLSearchParams();
-      Object.keys(data).forEach(function (k) { body.append(k, data[k]); });
-      return fetch(url, { method: "POST", body: body }).then(function (r) { return r.json(); });
-    }
-
-    function panelOf(node) { return node.closest(".dl-box").querySelector(".dl-panel"); }
-
-    function status(panel, text, cls) {
-      var box = panel.querySelector(".dl-status");
-      if (!box) { box = document.createElement("div"); box.className = "dl-status"; panel.insertBefore(box, panel.firstChild); }
-      box.className = "dl-status" + (cls ? " " + cls : "");
-      box.textContent = text;
-    }
-
-    function openBox(btn) {
-      var panel = panelOf(btn);
-      var box = btn.closest(".dl-box");
-      if (!panel.hidden) { panel.hidden = true; return; }
-      panel.hidden = false;
-      if (panel.dataset.loaded) { return; }
-      status(panel, "Buscando qué te falta…");
-      fetch("/descargas/episodios?tmdb_id=" + box.dataset.tmdb)
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          panel.dataset.loaded = "1";
-          panel.innerHTML = "";
-          if (!data.episodes || !data.episodes.length) {
-            status(panel, "No hay capítulos sueltos que faltar (o falta revisar la serie).");
-            return;
-          }
-          var bySeason = {};
-          data.episodes.forEach(function (e) { (bySeason[e.season] = bySeason[e.season] || []).push(e.episode); });
-          Object.keys(bySeason).sort(function (a, b) { return a - b; }).forEach(function (season) {
-            var row = document.createElement("div");
-            row.className = "dl-season";
-            row.innerHTML = "<strong>T" + season + "</strong>";
-            bySeason[season].forEach(function (ep) {
-              var b = document.createElement("button");
-              b.type = "button"; b.className = "dl-ep";
-              b.dataset.season = season; b.dataset.episode = ep;
-              b.textContent = ep;
-              row.appendChild(b);
-            });
-            panel.appendChild(row);
-          });
-          status(panel, "Elige el capítulo que quieres bajar.");
-        })
-        .catch(function () { status(panel, "No pude leer los faltantes.", "dl-err"); });
-    }
-
-    function search(chip) {
-      var panel = panelOf(chip);
-      var box = chip.closest(".dl-box");
-      panel.querySelectorAll(".dl-ep").forEach(function (b) { b.classList.toggle("on", b === chip); });
-      panel.dataset.season = chip.dataset.season;
-      panel.dataset.episode = chip.dataset.episode;
-      runSearch(panel, box, "");
-    }
-
-    function runSearch(panel, box, extra) {
-      var season = panel.dataset.season, episode = panel.dataset.episode;
-      var old = panel.querySelectorAll(".dl-results, .dl-searchy");
-      old.forEach(function (n) { n.remove(); });
-      status(panel, "Buscando el " + season + "x" + episode + "… (unos segundos)");
-      post("/descargas/buscar", {
-        tmdb_id: box.dataset.tmdb, season: season, episode: episode, q: extra || ""
-      }).then(function (data) {
-        single(panel);
-        status(panel, data.options.length
-          ? "Estas son las opciones (latino primero). Elige una:"
-          : "No encontré ese capítulo. Prueba escribiendo el nombre como lo usa el sitio:");
-        var list = document.createElement("div");
-        list.className = "dl-results";
-        data.options.forEach(function (o) { list.appendChild(optionRow(o)); });
-        panel.appendChild(list);
-        panel.appendChild(searchBar(data.titles && data.titles[0] ? data.titles[0] : ""));
-      }).catch(function () { status(panel, "Falló la búsqueda.", "dl-err"); });
-    }
-
-    function single(panel) {
-      // quita la lista anterior y deja solo un estado
-      var old = panel.querySelectorAll(".dl-results");
-      old.forEach(function (n) { n.remove(); });
-    }
-
-    function optionRow(o) {
-      var row = document.createElement("div");
-      row.className = "dl-opt";
-      var audio = o.audio ? '<span class="dl-tag ' + o.audio + '">' + (AUDIO[o.audio] || o.audio) + "</span>" : "";
-      var quality = o.quality ? '<span class="dl-tag">' + o.quality + "</span>" : "";
-      var size = o.size_label ? o.size_label + " · " : "";
-      var main = document.createElement("div");
-      main.className = "dl-opt-main";
-      main.innerHTML = "<strong>" + o.title + "</strong><small>" + audio + quality + size + "EliteTorrent</small>";
-      var go = document.createElement("button");
-      go.type = "button"; go.className = "btn btn-primary dl-go";
-      go.textContent = "Bajar";
-      go.dataset.page = o.page; go.dataset.title = o.title;
-      go.dataset.quality = o.quality || ""; go.dataset.audio = o.audio || "";
-      go.dataset.size = o.size || 0;
-      row.appendChild(main); row.appendChild(go);
-      return row;
-    }
-
-    function searchBar(title) {
-      var bar = document.createElement("div");
-      bar.className = "dl-searchy";
-      bar.innerHTML = '<input type="text" placeholder="Buscar como…" value="' + (title || "") + '">' +
-                      '<button type="button" class="btn btn-secondary dl-again">Buscar</button>';
-      return bar;
-    }
-
-    function again(btn) {
-      var panel = panelOf(btn);
-      var box = btn.closest(".dl-box");
-      var input = panel.querySelector(".dl-searchy input");
-      runSearch(panel, box, (input && input.value) || "");
-    }
-
-    function send(btn) {
-      var panel = panelOf(btn);
-      var box = btn.closest(".dl-box");
-      btn.disabled = true;
-      btn.textContent = "Enviando…";
-      post("/descargas/enviar", {
-        tmdb_id: box.dataset.tmdb, kind: "series", page: btn.dataset.page,
-        title: btn.dataset.title, quality: btn.dataset.quality, audio: btn.dataset.audio,
-        size: btn.dataset.size, season: panel.dataset.season || 0, episode: panel.dataset.episode || 0
-      }).then(function (data) {
-        status(panel, data.mensaje || (data.ok ? "Enviado." : "No se pudo enviar."), data.ok ? "dl-ok" : "dl-err");
-        btn.textContent = data.ok ? "✔ Enviado" : "Bajar";
-        btn.disabled = !data.ok;
-      }).catch(function () {
-        status(panel, "No se pudo enviar.", "dl-err");
-        btn.textContent = "Bajar"; btn.disabled = false;
-      });
-    }
-
-    document.addEventListener("click", function (ev) {
-      var b;
-      if ((b = ev.target.closest(".dl-open"))) { openBox(b); return; }
-      if ((b = ev.target.closest(".dl-ep"))) { search(b); return; }
-      if ((b = ev.target.closest(".dl-again"))) { again(b); return; }
-      if ((b = ev.target.closest(".dl-go"))) { send(b); return; }
-    });
-  })();
-  </script>
+  {% include "descargas_panel.html" %}
 {% endblock %}

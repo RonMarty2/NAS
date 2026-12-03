@@ -989,8 +989,9 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
                     q: str = Form(""), title: str = Form(""), year: int = Form(0),
                     kind: str = Form("series")):
     """Busca opciones para un capítulo (o una película) y las devuelve ordenadas."""
-    if kind == "movie":
-        found = downloads.search_movie(title, year or None, extra=q.strip())
+    if kind in ("movie", "any"):
+        found = downloads.search_movie(title, year or None, extra=q.strip(),
+                                       kinds=("movie", "series") if kind == "any" else ("movie",))
     else:
         found = downloads.search_episode(tmdb_id, season, episode, extra=q.strip())
     options = []

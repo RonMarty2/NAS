@@ -55,18 +55,38 @@ def _same_show(option_title, titles):
     return not checked  # sin título de referencia no se descarta nada
 
 
+def _variants(title):
+    """Formas del nombre que usan los sitios: sin año, sin lo que va tras ':'...
+
+    'Alien: Covenant (2017)' -> ['Alien: Covenant (2017)', 'Alien: Covenant', 'Alien']
+    """
+    out = []
+    base = (title or "").strip()
+    for candidate in (base, re.sub(r"\s*\(\d{4}\)\s*$", "", base)):
+        if candidate and candidate.lower() not in [c.lower() for c in out]:
+            out.append(candidate)
+    if ":" in base:
+        short = base.split(":")[0].strip()
+        if short and short.lower() not in [c.lower() for c in out]:
+            out.append(short)
+    return out
+
+
 def build_queries(titles, season=None, episode=None, extra=""):
     """Consultas para el buscador del sitio: 'Serie 7x06' con los dos títulos."""
     out = []
     tail = ""
     if season is not None and episode is not None:
         tail = f" {int(season)}x{int(episode):02d}"
+    extra_variants = {v.lower() for v in _variants(extra)} if extra else set()
+    expanded = []
     for title in ([extra] if extra else []) + list(titles):
-        title = (title or "").strip()
-        if not title:
-            continue
+        for variant in _variants(title):
+            if variant.lower() not in [v.lower() for v in expanded]:
+                expanded.append(variant)
+    for title in expanded[:4]:
         # si el nombre escrito a mano ya trae "1x03", no se repite
-        add_tail = "" if (extra and title == extra.strip()
+        add_tail = "" if (title.lower() in extra_variants
                            and re.search(r"\d{1,2}\s*[x×]\s*\d{1,3}", title)) else tail
         query = (title + add_tail).strip()
         if query.lower() not in [q.lower() for q in out]:
@@ -119,7 +139,7 @@ def search_episode(tmdb_id, season, episode, extra=""):
     return {"titles": titles, "queries": queries, "options": order(options)}
 
 
-def search_movie(title, year=None, extra=""):
+def search_movie(title, year=None, extra="", kinds=("movie",)):
     """Opciones para una película (título y, si se sabe, año)."""
     titles = [title] if title else []
     queries = build_queries(titles, extra=extra)
@@ -128,13 +148,17 @@ def search_movie(title, year=None, extra=""):
     seen, options = set(), []
     for query in queries:
         for option in sources.search(query):
-            if option.get("kind") != "movie" or not option.get("page"):
+            if option.get("kind") not in kinds or not option.get("page"):
                 continue
             if option["page"] in seen or not _same_show(option.get("title"), titles):
                 continue
             seen.add(option["page"])
+            # cuantas más palabras del título traiga, más arriba va
+            option["score"] = len(set(_words(option.get("title"))) & set(_words(title)))
             options.append(option)
-    return {"titles": titles, "queries": queries, "options": order(options)}
+    options = order(options)
+    options.sort(key=lambda o: -int(o.get("score") or 0))
+    return {"titles": titles, "queries": queries, "options": options}
 
 
 def missing_episodes(tmdb_id):
