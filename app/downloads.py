@@ -275,8 +275,13 @@ def _qb_session():
         r.raise_for_status()
     except requests.RequestException as exc:
         return None, f"No pude entrar a qBittorrent: {exc}"
-    if "ok" not in (r.text or "").lower():
-        return None, "qBittorrent rechazó el usuario o la contraseña."
+    if r.status_code == 403:
+        return None, ("qBittorrent bloqueó esta conexión por varios intentos fallidos. "
+                      "Reinicia el contenedor qbittorrent y prueba otra vez.")
+    respuesta = (r.text or "").strip()
+    if "ok" not in respuesta.lower():
+        detalle = respuesta[:40] or f"código {r.status_code}"
+        return None, f"qBittorrent rechazó el usuario o la contraseña ({detalle})."
     return session, ""
 
 
