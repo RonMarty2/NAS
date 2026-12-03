@@ -1072,10 +1072,14 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
             found = downloads.search_movie(title, year or None, extra=q.strip(), kinds=("movie",))
     else:
         found = downloads.search_episode(tmdb_id, season, episode, extra=q.strip())
-    top = found["options"][:12]
-    # La ficha de cada opción (carátula, sinopsis, año, género): sin eso no se sabe
-    # cuál es cuál. Son unas pocas páginas; se piden a la vez y quedan cacheadas.
-    fichas = _option_details(top)
+    top = found["options"][:40]
+    # La ficha (carátula, sinopsis, año, género) se pide solo a las fuentes que la
+    # tienen (EliteTorrent). Nyaa/Sukebei/TPB ya traen semillas y tamaño en el
+    # listado; pedir 40 fichas sería tiempo perdido.
+    # Las que no tienen ficha (las de RSS) van con la página vacía: `details("")`
+    # devuelve {} al instante y la lista queda alineada con `top`.
+    fichas = _option_details([{"page": o.get("page") if o.get("has_details", True) else ""}
+                              for o in top])
     options = []
     for option, ficha in zip(top, fichas):
         item = dict(option)
@@ -1084,7 +1088,13 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
         for key in ("poster", "synopsis", "genres", "year", "subtitles"):
             if ficha.get(key):
                 item[key] = ficha[key]
-        item["adulto"] = downloads.is_adult(option.get("title"), ficha.get("genres"))
+        item["source"] = option.get("source") or "elitetorrent"
+        item["source_label"] = option.get("source_label") or "EliteTorrent"
+        for key in ("seeds", "peers", "added", "link", "page", "sources"):
+            if option.get(key) not in (None, "", 0):
+                item[key] = option[key]
+        item["adulto"] = bool(option.get("adult")) or downloads.is_adult(
+            option.get("title"), ficha.get("genres"))
         options.append(item)
     # Porno/hentai: por las palabras del título, el género de la ficha, o porque el
     # usuario pulsó «Cualquier idioma». Se reordena estable: subtitulado primero y
@@ -1523,7 +1533,8 @@ def downloads_qb():
     for item in data.get("items", []):
         item["size_label"] = _size_label(item.get("size"))
         item["done_label"] = _size_label(item.get("done"))
-        item["speed_label"] = (f"{item['speed'] / 1048576:.1f} MB/s" if item.get("speed") else "")
+        item["speed_label"] = (f"{item['speed'] / 1048576:.1f} MB/s" if item.get("speed")
+                                else "0 B/s")
         item["eta_label"] = _duracion(item.get("eta") or 0)
     return JSONResponse(data)
 
@@ -1672,6 +1683,7 @@ def settings_save(
     descarga_motor: str = Form("carpeta"), jd_folderwatch: str = Form(""),
     qb_url: str = Form(""), qb_user: str = Form(""), qb_pass: str = Form(""),
     descarga_calidad: str = Form("1080P"), descarga_adulto: str = Form(""),
+    descarga_fuentes: str = Form("elitetorrent,nyaa,sukebei,tpb"),
 ):
     for key, val in {
         "downloads_dir": downloads_dir, "library_roots": library_roots,
@@ -1687,6 +1699,7 @@ def settings_save(
         "descarga_motor": descarga_motor, "jd_folderwatch": jd_folderwatch,
         "qb_url": qb_url, "qb_user": qb_user, "qb_pass": qb_pass,
         "descarga_calidad": descarga_calidad, "descarga_adulto": descarga_adulto,
+        "descarga_fuentes": descarga_fuentes,
     }.items():
         config.set(key, val.strip())
     # Al guardar (p.ej. tras poner la API key) reintentamos identificar lo pendiente.

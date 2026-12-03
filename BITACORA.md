@@ -503,3 +503,30 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
   el telefono. **qBittorrent esta caido** (`192.168.100.216:8085` no responde): la descarga
   «Nuestro Sitio» quedo como «enviado» y nunca empezo; hay que levantar el contenedor en
   Container Manager y volver a mandarla.
+
+### Sesion 2026-12-03 (tarde): cuatro fuentes, filtros en la mano y descargas honestas
+- **Bug del capítulo 35 (foto):** al abrir el panel el `<body>` recibía la clase `dl-open`, y
+  de ahí en adelante *cualquier* clic (el chip del capítulo incluido) coincidía con
+  `.dl-open`: llamaba a `openBox` con el body, que no tiene caja, y reventaba con
+  `dataset` de null. Arreglado: la clase del body es **`dl-bloqueado`** y `openBox` se
+  defiende si no hay panel o caja. (Antes de esto, en Faltantes ni siquiera corría el
+  script: el `{% include "descargas_panel.html" %}` estaba dentro de un `<script>`.)
+- **Fuentes nuevas** (`app/feed_sources.py`): **Sukebei** (hentai), **Nyaa** (anime) y
+  **The Pirate Bay** (`apibay.org`) por RSS/JSON, todas públicas, todas con **imán directo**
+  (enviar ya no pide leer la ficha). `sources.py` es ahora el **agregador**: las consulta en
+  paralelo con tiempo límite por fuente, cachea 10 min y Etiqueta; `source_table()` y
+  `enabled_sources()` leen Ajustes (`descarga_fuentes`).
+- **Filtros** en el panel y en la pestaña Buscar (misma función `window.dlRenderOptions`):
+  idioma, calidad, fuente (con cuentas), orden (semillas/calidad/tamaño/idioma/reciente) y
+  «incluir porno/hentai»; se recuerdan en `localStorage`. La app ya no esconde nada: ordena.
+- **Salud primero:** `order()` desempata por semillas; `dedupe()` junta el mismo lanzamiento
+  de dos fuentes en una fila con «2 fuentes»; una opción **sin dato** de semillas no cuenta
+  como muerta (EliteTorrent no las publica).
+- **Pantalla Descargas:** dice el estado en palabras (sin semillas, en cola, pausado…), muestra
+  velocidad aun en 0, semillas y conectados; avisa cuando está parado por falta de semillas.
+  **«Quitar y borrar»** ahora borra de verdad (`deleteFiles=true`, se van los `.!qB`);
+  «Quitar sin borrar» deja el archivo. No se pregunta a qBittorrent con la pestaña oculta.
+- `tests/test_reconocimiento.py`: **87 bien, 0 mal** (nuevos: RSS de Sukebei, JSON de apibay y
+  el dedupe).
+- **Pendiente:** reconstruir la imagen y probar en el NAS; «quitar» de lo mandado a
+  JDownloader (la app solo borra su fila); Pornolab/Empornium si algún día se quiere cuenta.

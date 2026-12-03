@@ -62,12 +62,8 @@
               status("No encontré nada con ese nombre. Prueba con menos palabras o como lo llama el sitio.");
               return;
             }
-            var head = document.createElement("div");
-            head.className = "dl-status";
-            head.textContent = data.options.length + " opciones (" +
-              (data.audio_hint || "latino primero") + "). Elige una:";
-            panel.appendChild(head);
-            data.options.forEach(function (o) { panel.appendChild(window.dlOptionRow(o)); });
+            // La misma forma de pintar que el panel: filtros, semillas y orden.
+            window.dlRenderOptions(panel, data.options, { hint: data.audio_hint });
           })
           .catch(function () { button.disabled = false; status("Falló la búsqueda.", "dl-err"); });
       }

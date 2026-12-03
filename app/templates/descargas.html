@@ -86,9 +86,10 @@
           var card = document.createElement("div");
           card.className = "dl-card";
           var extra = [];
-          if (t.speed_label) { extra.push("⬇ " + t.speed_label); }
+          if (t.state_label) { extra.push(t.state_label); }
+          extra.push("⬇ " + (t.speed_label || "0 B/s"));
           if (t.eta_label) { extra.push("faltan " + t.eta_label); }
-          if (t.seeds) { extra.push(t.seeds + " semillas"); }
+          extra.push((t.seeds || 0) + " semillas, " + (t.peers || 0) + " conectados");
           card.innerHTML =
             "<h3></h3>" +
             '<div class="dl-bar"><span style="width:' + Math.max(1, t.progress) + '%"></span></div>' +
@@ -97,13 +98,23 @@
             '<div class="dl-actions">' +
             '<button class="btn btn-secondary btn-sm" data-act="pausar">⏸ Pausar</button>' +
             '<button class="btn btn-secondary btn-sm" data-act="reanudar">▶ Reanudar</button>' +
-            '<button class="btn btn-danger btn-sm" data-act="borrar">✕ Quitar</button>' +
+            '<button class="btn btn-danger btn-sm" data-act="borrar">🗑 Quitar y borrar</button>' +
+            '<button class="btn btn-secondary btn-sm" data-act="quitar">Quitar sin borrar</button>' +
             "</div>";
           card.querySelector("h3").textContent = t.name;
+          // Sin semillas no hay de dónde bajar: se dice, en vez de dejar el 0.0 % mudo.
+          if (!t.seeds && (t.state === "stalledDL" || t.state === "metaDL" || t.state === "error")) {
+            var pista = document.createElement("div");
+            pista.className = "meta";
+            pista.textContent = "Nadie lo está compartiendo todavía (0 semillas). Déjalo unos minutos; " +
+              "si sigue igual, elige otra opción con más 🌱.";
+            card.appendChild(pista);
+          }
           card.querySelectorAll("[data-act]").forEach(function (b) {
             b.addEventListener("click", function () {
               var action = b.dataset.act;
-              if (action === "borrar" && !confirm("¿Quitar esta descarga de la lista? (el archivo ya bajado no se borra)")) { return; }
+              if (action === "borrar" && !confirm("¿Quitar y BORRAR lo descargado? Se va también lo que iba a medias.")) { return; }
+              if (action === "quitar" && !confirm("¿Quitar de la lista y dejar el archivo donde está?")) { return; }
               b.disabled = true;
               var body = new URLSearchParams({ hashes: t.hash, action: action });
               fetch("/descargas/qb", { method: "POST", body: body })
@@ -117,6 +128,7 @@
       }
 
       function cargar() {
+        if (document.hidden) { return; }     // con la pestaña en segundo plano no se pregunta
         fetch("/descargas/qb").then(function (r) { return r.json(); }).then(render)
           .catch(function () { aviso.textContent = "No pude leer qBittorrent."; });
       }

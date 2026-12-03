@@ -144,10 +144,44 @@ def order(options, audio_pref=None, adult=False):
             AUDIO_RANK.get(audio_pref, -1) if audio_pref else 0,
             0 if want_quality and quality == want_quality else 1,
             QUALITY_RANK.get(quality, 11),
+            # Una opción sin semillas no baja nunca: la salud pesa más que el peso.
+            -int(option.get("seeds") or 0),
             option.get("size") or 0,
         )
 
     return sorted(options, key=key)
+
+
+def _copy_key(option):
+    """Huella de un lanzamiento: mismo nombre, misma calidad y tamaño parecido."""
+    title = " ".join(re.sub(r"[^a-z0-9]+", " ", (option.get("title") or "").lower()).split())
+    size = int(option.get("size") or 0)
+    bucket = round(size / (25 * 1024 ** 2)) if size else 0     # vecindad de 25 MB
+    return (title, (option.get("quality") or "").upper(), bucket)
+
+
+def dedupe(options):
+    """Una fila por copia: el mismo lanzamiento en dos fuentes se junta.
+
+    No se pierde nada: se queda la que más semillas tiene y se anotan todas las
+    fuentes en `sources` para decirlo en la pantalla ("2 fuentes").
+    """
+    out, index = [], {}
+    for option in options:
+        label = option.get("source_label") or option.get("source") or ""
+        first = index.get(_copy_key(option))
+        if first is None:
+            option["sources"] = [label] if label else []
+            index[_copy_key(option)] = option
+            out.append(option)
+            continue
+        if label and label not in first.get("sources", []):
+            first["sources"].append(label)
+        if int(option.get("seeds") or 0) > int(first.get("seeds") or 0):
+            first["seeds"] = option.get("seeds")
+        if not first.get("link") and option.get("link"):
+            first["link"] = option["link"]
+    return out
 
 
 def _episode_matches(option, season, episode):
@@ -174,8 +208,9 @@ def search_episode(tmdb_id, season, episode, extra=""):
             if not _same_show(option.get("title"), titles):
                 continue
             options.append(option)
-    adult = is_adult(*titles, extra)
-    return {"titles": titles, "queries": queries, "options": order(options, adult=adult),
+    adult = is_adult(*titles, extra) or any(o.get("adult") for o in options)
+    options = order(dedupe(options), adult=adult)
+    return {"titles": titles, "queries": queries, "options": options,
             "adulto": adult, "audio_hint": audio_hint(adult)}
 
 
@@ -196,8 +231,8 @@ def search_movie(title, year=None, extra="", kinds=("movie",)):
             # cuantas más palabras del título traiga, más arriba va
             option["score"] = len(set(_words(option.get("title"))) & set(_words(title)))
             options.append(option)
-    adult = is_adult(title, extra)
-    options = order(options, adult=adult)
+    adult = is_adult(title, extra) or any(o.get("adult") for o in options)
+    options = order(dedupe(options), adult=adult)
     options.sort(key=lambda o: -int(o.get("score") or 0))
     return {"titles": titles, "queries": queries, "options": options,
             "adulto": adult, "audio_hint": audio_hint(adult)}
@@ -213,10 +248,15 @@ def search_anything(text, kinds=("movie", "series")):
     if found["options"]:
         return found
     try:
-        crudos = sources.search(text)[:8]
+        crudos = dedupe(sources.search(text))
+        # Antes de recortar, lo que de verdad se puede bajar: si no, se quedan
+        # las copias sin semillas y se pierden las buenas.
+        crudos.sort(key=lambda o: -(o.get("seeds") or 0))
+        crudos = crudos[:40]
     except Exception:  # noqa: BLE001 - una fuente caida no debe romper la pagina
         crudos = []
     found["options"] = order(crudos, adult=found.get("adulto"))
+    found["adulto"] = found.get("adulto") or any(o.get("adult") for o in crudos)
     found["aproximado"] = bool(crudos)
     return found
 
@@ -384,6 +424,18 @@ def send_qbittorrent(link, name=None, category="nas-organizer"):
     return {"ok": True, "mensaje": "Enviado a qBittorrent."}
 
 
+_QB_STATE = {
+    "allocating": "reservando espacio", "checkingDL": "revisando lo bajado",
+    "checkingUP": "revisando", "checkingResumeData": "revisando",
+    "downloading": "descargando", "forcedDL": "descargando (forzado)",
+    "forcedUP": "sembrando (forzado)", "metaDL": "pidiendo la ficha del torrent",
+    "missingFiles": "faltan archivos", "moving": "moviendo", "pausedDL": "en pausa",
+    "pausedUP": "terminado (sembrando)", "queuedDL": "en cola", "queuedUP": "en cola",
+    "stalledDL": "sin semillas, esperando", "stalledUP": "sembrando",
+    "uploading": "sembrando", "error": "error", "unknown": "sin dato",
+}
+
+
 def qb_list(category="nas-organizer"):
     """Lo que esta bajando (y lo recien terminado) segun qBittorrent."""
     session, error = _qb_session()
@@ -409,7 +461,9 @@ def qb_list(category="nas-organizer"):
             "speed": int(t.get("dlspeed") or 0),
             "eta": int(t.get("eta") or 0),
             "state": t.get("state") or "",
-            "seeds": t.get("num_seeds") or 0,
+            "state_label": _QB_STATE.get(t.get("state") or "", t.get("state") or ""),
+            "seeds": int(t.get("num_seeds") or 0),
+            "peers": int(t.get("num_leechs") or 0),
         })
     items.sort(key=lambda x: x["progress"])
     return {"ok": True, "mensaje": "", "items": items}
@@ -422,13 +476,15 @@ def qb_action(hashes, action):
         return {"ok": False, "mensaje": error}
     base = session.headers["Referer"]
     rutas = {"pausar": "/api/v2/torrents/pause", "reanudar": "/api/v2/torrents/resume",
-             "borrar": "/api/v2/torrents/delete"}
+             "borrar": "/api/v2/torrents/delete", "quitar": "/api/v2/torrents/delete"}
     ruta = rutas.get(action)
     if not ruta:
         return {"ok": False, "mensaje": "Acción desconocida."}
     datos = {"hashes": hashes}
-    if action == "borrar":
-        datos["deleteFiles"] = "false"
+    # «Quitar» borra también lo bajado: si se deja con deleteFiles=false, el archivo
+    # a medias (y su .!qB temporal) se quedan en la carpeta para siempre.
+    # `conservar` es para cuando ya está completo y se quiere el archivo.
+    datos["deleteFiles"] = "true" if action == "borrar" else "false"
     try:
         r = session.post(base + ruta, timeout=15, data=datos)
         r.raise_for_status()

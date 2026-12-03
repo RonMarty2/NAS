@@ -47,10 +47,26 @@
       <label>Palabras de porno/hentai (esas llevan cualquier idioma, subtitulado primero)
         <input type="text" name="descarga_adulto" value="{{ cfg['descarga_adulto'] }}"
                placeholder="hentai, xxx, porno, adulto…"></label>
+      <label>Fuentes de búsqueda (todas son públicas y no piden cuenta)
+        <span class="fuentes">
+          {% for slug, label in [('elitetorrent', 'EliteTorrent — castellano y latino'),
+                                 ('nyaa', 'Nyaa — anime'), ('sukebei', 'Sukebei — hentai'),
+                                 ('tpb', 'The Pirate Bay — estrenos y porno')] %}
+            <label class="fuente"><input type="checkbox" class="fuente-box" value="{{ slug }}"
+              {{ 'checked' if slug in (cfg['descarga_fuentes'] or '') else '' }}> {{ label }}</label>
+          {% endfor %}
+        </span>
+        <input type="hidden" name="descarga_fuentes" id="fuentesHidden"
+               value="{{ cfg['descarga_fuentes'] }}">
+      </label>
       <p class="meta">En el resto, el idioma no se pregunta: sale <strong>Latino primero</strong>,
         luego Castellano y al final subtitulado. En porno/hentai, si el nombre trae alguna de
         esas palabras, sale <strong>subtitulado primero</strong> y cualquier idioma vale. Tú eliges
         la opción en cada capítulo.</p>
+      <style>
+        .fuentes { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+        .fuente { display: flex; gap: 6px; align-items: center; font-size: 0.85rem; }
+      </style>
       <button type="button" class="btn btn-secondary" id="testSender">Probar la descarga</button>
       <p class="meta" id="testSenderMsg"></p>
     </fieldset>
@@ -180,6 +196,17 @@
           msg.textContent = "Encontrada: " + d.folders.join("  ·  ");
         }).catch(function () { msg.textContent = "No pude buscar."; });
       });
+      // Las casillas de fuentes se juntan en el campo oculto ("slug,slug,…").
+      var hidden = document.getElementById("fuentesHidden");
+      var cajas = document.querySelectorAll(".fuente-box");
+      function juntarFuentes() {
+        var marcadas = [];
+        cajas.forEach(function (c) { if (c.checked) { marcadas.push(c.value); } });
+        hidden.value = marcadas.join(",");
+      }
+      cajas.forEach(function (c) { c.addEventListener("change", juntarFuentes); });
+      juntarFuentes();
+
       var test = document.getElementById("testSender");
       if (test) test.addEventListener("click", function () {
         var msg = document.getElementById("testSenderMsg");

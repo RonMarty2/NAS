@@ -16,6 +16,7 @@ os.environ.update(NAS_DB_PATH=os.path.join(TMP, "nas.db"), NAS_DOWNLOADS_DIR=DOW
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app import db, identify          # noqa: E402
+from app import downloads, feed_sources  # noqa: E402
 from app.metadata import tmdb          # noqa: E402
 
 SIN = identify.NO_SERIES_TITLE
@@ -319,6 +320,70 @@ def casos_descargas(fallos):
     return n
 
 
+# --- Fuentes nuevas (Nyaa/Sukebei y Pirate Bay): lo que se baja de internet se
+# --- probó una vez; lo que se prueba aquí es cómo se lee (sin red).
+RSS_SUKEBEI = '''<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:nyaa="https://sukebei.nyaa.si/xmlns/nyaa" version="2.0"><channel>
+<item><title>[Grupo] Hentai Ejemplo - 03 (1080p) [ABCD].mkv</title>
+<link>https://sukebei.nyaa.si/download/1.torrent</link>
+<guid isPermaLink="true">https://sukebei.nyaa.si/view/1</guid>
+<nyaa:seeders>12</nyaa:seeders><nyaa:leechers>3</nyaa:leechers>
+<nyaa:infoHash>0123456789abcdef0123456789abcdef01234567</nyaa:infoHash>
+<nyaa:category>Art - Anime</nyaa:category><nyaa:size>1.5 GiB</nyaa:size>
+</item></channel></rss>'''
+
+APIBay = ('[{"id":"10","name":"Aladdin 1992 1080p BluRay","info_hash":"' + "ab" * 20 + '",'
+          '"leechers":"4","seeders":"314","size":"1517317427","num_files":"2",'
+          '"username":"x","added":"1688822402","status":"vip","category":"207"},'
+          '{"id":"11","name":"Aladdin Parody XXX 720p","info_hash":"' + "cd" * 20 + '",'
+          '"leechers":"1","seeders":"7","size":"734003200","num_files":"1",'
+          '"username":"y","added":"1688822500","status":"member","category":"504"},'
+          '{"id":"0","name":"No results returned","info_hash":"","leechers":"0",'
+          '"seeders":"0","size":"0","num_files":"0","username":"","added":"0",'
+          '"status":"member","category":"0"}]')
+
+
+def casos_fuentes(fallos):
+    """Nyaa/Sukebei y Pirate Bay: leer el RSS y el JSON y sacar opciones útiles."""
+    def revisa(ok, texto):
+        if not ok:
+            fallos.append(texto)
+    n = 0
+    rss = feed_sources.parse_rss(RSS_SUKEBEI, "sukebei")
+    revisa(len(rss) == 1, f"rss: se esperaba 1 opción, salieron {len(rss)}")
+    if rss:
+        o = rss[0]
+        revisa(o["source"] == "sukebei" and o["adult"], "rss: la fuente o el adulto no quedó marcado")
+        revisa(o["quality"] == "1080P", f"rss: calidad {o['quality']!r}")
+        revisa(o["episode"] == 3, f"rss: capítulo {o['episode']!r}")
+        revisa(o["seeds"] == 12 and o["peers"] == 3, f"rss: semillas {o['seeds']}/{o['peers']}")
+        revisa(o["size"] == int(1.5 * 1024 ** 3), f"rss: tamaño {o['size']}")
+        revisa(o["link"].startswith("magnet:?xt=urn:btih:0123456789abcdef"), "rss: sin imán")
+        revisa(o["page"].endswith("/view/1"), f"rss: página {o['page']!r}")
+    n += 1
+
+    tpb = feed_sources.parse_apibay(APIBay)
+    revisa(len(tpb) == 2, f"tpb: se esperaban 2 opciones, salieron {len(tpb)}")
+    if tpb:
+        peli, xxx = tpb[0], tpb[-1]
+        revisa(peli["kind"] == "movie" and abs(peli["size"] - 1517317427) < 2,
+               f"tpb: {peli['kind']} {peli['size']}")
+        revisa(peli["seeds"] == 314 and "urn:btih:" + "ab" * 20 in peli["link"], "tpb: imán/semillas")
+        revisa(xxx["adult"], "tpb: el porno no quedó marcado como adulto")
+    n += 1
+
+    # El mismo lanzamiento en dos fuentes es una sola fila, con las dos anotadas.
+    uno = {"title": "Aladdin 1992 1080p BluRay", "quality": "1080P", "size": 1517317427,
+           "source": "tpb", "source_label": "The Pirate Bay", "seeds": 5}
+    dos = dict(uno, source="elitetorrent", source_label="EliteTorrent", seeds=9)
+    junto = downloads.dedupe([uno, dos])
+    revisa(len(junto) == 1 and len(junto[0].get("sources") or []) == 2,
+           f"dedupe: salieron {len(junto)} filas {[o.get('sources') for o in junto]}")
+    revisa(junto and junto[0]["seeds"] == 9, "dedupe: no se quedó con la copia más sana")
+    n += 1
+    return n
+
+
 def casos_biblioteca(fallos):
     """Lo que se agrega al NAS debe aparecer solo (sin reimportar a mano).
 
@@ -367,7 +432,8 @@ def main():
         got = tmdb.sure_match(buscado, "series", anio)
         if (got and got["title"]) != esperado:
             fallos.append(f"buscar {buscado!r}: {got}")
-    total = len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos) + casos_confirmar(fallos) + casos_descargas(fallos) + casos_biblioteca(fallos)
+    total = (len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos) + casos_confirmar(fallos)
+             + casos_descargas(fallos) + casos_biblioteca(fallos) + casos_fuentes(fallos))
     for f in fallos:
         print("FALLA", f)
     print(f"{total - len(fallos)} bien, {len(fallos)} mal")

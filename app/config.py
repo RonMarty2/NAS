@@ -79,6 +79,11 @@ DEFAULTS = {
     # Porno/hentai: por estas palabras se reconoce y se ofrecen otros idiomas
     # (subtitulado primero, el resto después). Se edita en Ajustes.
     "descarga_adulto": "hentai, xxx, porno, pornografico, adulto, erotico, +18, 18+",
+    # Fuentes de búsqueda activas (separadas por comas). Todas las públicas vienen
+    # encendidas: EliteTorrent (castellano/latino), Nyaa y Sukebei (anime y hentai)
+    # y The Pirate Bay (estrenos y porno en general).
+    "descarga_fuentes": os.environ.get("NAS_DOWNLOAD_SOURCES",
+                                        "elitetorrent,nyaa,sukebei,tpb"),
 }
 
 

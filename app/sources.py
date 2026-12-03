@@ -19,6 +19,9 @@ import base64
 import codecs
 import re
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 
 import requests
 from bs4 import BeautifulSoup
@@ -160,7 +163,10 @@ def search_elitetorrent(query):
 
 
 def resolve(option):
-    """Enlace que se manda al descargador: la URL del .torrent en el sitio."""
+    """Enlace que se manda al descargador: el imán si la fuente lo da, si no el .torrent."""
+    link = (option.get("link") or "").strip()
+    if link:
+        return link
     page = option.get("page") or ""
     if not page:
         return ""
@@ -260,8 +266,107 @@ def details(page, timeout=TIMEOUT):
     return data
 
 
-def search(query, source="elitetorrent"):
+# ---------------------------------------------------------------- agregador
+# Cuatro fuentes en paralelo, cada una con su tiempo. La que no responde no
+# hunde la búsqueda: se devuelve lo que llegó y la pantalla lo dice.
+_CACHE = {}
+_CACHE_MAX = 300
+_CACHE_TTL = 600          # 10 min: repetir la misma búsqueda debe ser instantáneo
+_CACHE_LOCK = threading.Lock()
+
+
+def source_table():
+    """slug -> (etiqueta, función). Las de RSS/JSON se cargan aquí para no
+    hacer un ciclo de importaciones (feed_sources usa los ayudantes de este)."""
+    from . import feed_sources
+    return {
+        "elitetorrent": ("EliteTorrent", search_elitetorrent),
+        "nyaa": ("Nyaa", feed_sources.search_nyaa),
+        "sukebei": ("Sukebei", feed_sources.search_sukebei),
+        "tpb": ("The Pirate Bay", feed_sources.search_tpb),
+    }
+
+
+def enabled_sources():
+    """Las que el usuario dejó activas en Ajustes (todas, si no eligió)."""
+    from . import config
+    table = source_table()
+    raw = ""
+    try:
+        raw = (config.get("descarga_fuentes") or "").strip()
+    except Exception:  # noqa: BLE001 - sin ajustes, se usan todas
+        raw = ""
+    if not raw:
+        return list(table)
+    chosen = [slug.strip() for slug in raw.split(",") if slug.strip() in table]
+    return chosen or list(table)
+
+
+def _cached(key):
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+    if hit and (time.monotonic() - hit[1]) < _CACHE_TTL:
+        return list(hit[0])
+    return None
+
+
+def _remember(key, options):
+    with _CACHE_LOCK:
+        if len(_CACHE) >= _CACHE_MAX:
+            _CACHE.clear()
+        _CACHE[key] = (list(options), time.monotonic())
+
+
+def search_all(query, only=None, timeout=16):
+    """Busca en todas las fuentes activas a la vez y junta las opciones.
+
+    `only` permite pedir una o varias (nombres separados por coma o una lista).
+    """
+    query = (query or "").strip()
+    if not query:
+        return []
+    table = source_table()
+    if only:
+        wanted = [only] if isinstance(only, str) else list(only)
+        wanted = [w.strip() for part in wanted for w in part.split(",") if w.strip() in table]
+    else:
+        wanted = enabled_sources()
+    if not wanted:
+        return []
+    key = (query.lower(), tuple(wanted))
+    hit = _cached(key)
+    if hit is not None:
+        return hit
+
+    merged = []
+    pool = ThreadPoolExecutor(max_workers=len(wanted))
+    try:
+        futures = {pool.submit(table[slug][1], query): slug for slug in wanted}
+        for future in as_completed(futures, timeout=timeout):
+            try:
+                got = future.result() or []
+            except Exception:  # noqa: BLE001 - una fuente rota no rompe la búsqueda
+                got = []
+            slug = futures[future]
+            for option in got:
+                option.setdefault("source", slug)
+                option.setdefault("source_label", table[slug][0])
+            merged.extend(got)
+    except FuturesTimeoutError:
+        pass                     # se queda con lo que ya llegó
+    finally:
+        pool.shutdown(wait=False)
+    _remember(key, merged)
+    return merged
+
+
+def search(query, source="all"):
     """Punto de entrada: todas las opciones para una consulta."""
+    if source in ("all", "", None):
+        return search_all(query)
     if source == "elitetorrent":
         return search_elitetorrent(query)
+    table = source_table()
+    if source in table:
+        return table[source][1](query) or []
     return []
