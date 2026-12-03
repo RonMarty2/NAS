@@ -1,9 +1,9 @@
 # Plan: bajar los faltantes desde la propia app
 
-Estado: **fases 1 y 2 hechas** (2026-12-02): buscar en EliteTorrent, elegir opción y enviar a
-descargar (JDownloader por carpeta vigilada, o qBittorrent). Falta que Ronald configure la carpeta
-o su cliente y probar con un capítulo real en el NAS; después, progreso en el panel y el mismo
-botón en películas de sagas y Deseos. Resultado en `BITACORA.md`.
+Estado: **funcionando de punta a punta, con bugs por cerrar** (2026-12-02): buscar en EliteTorrent,
+elegir opción, mandar a qBittorrent y ver el progreso en la pestaña **Descargas**. Falta probar una
+descarga real completa en el NAS, el botón en «archivos rotos», el lote por serie y el aviso al
+terminar. Detalle en `BITACORA.md` (sesión 2026-12-02).
 
 ## En simple (lo que se ve en pantalla)
 

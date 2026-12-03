@@ -3,7 +3,7 @@
 > Documento de continuidad del proyecto. Léelo completo antes de retomar el trabajo
 > (con cualquier IA o desarrollador). Mantenlo actualizado al final de cada sesión.
 >
-> **Última actualización:** 2026-06-09
+> **Última actualización:** 2026-12-02
 >
 > ⚠️ **RAMA ACTIVA: `main`** (no `claude/exciting-einstein-BexEa`). Ver §4 y §11.
 
@@ -430,6 +430,48 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
   mejorar» (baja una version latino/1080p y luego la app avisa que el destino ya existe para
   reemplazar) y la lista de Deseos. El panel de elegir opcion es uno solo (`descargas_panel.html`)
   y entiende series, peliculas y anime (una serie es una serie, con o sin dibujos).
-- Falta: que Ronald ponga la carpeta de JDownloader (o instale qBittorrent) y probar con un
-  capitulo real desde el NAS. Despues: progreso en el panel, peliculas de sagas y Deseos con el
-  mismo boton, y aviso al terminar.
+- **Listo y probado:** buscador real contra EliteTorrent (devuelve latino/castellano/vose con
+  calidad y tamano), envio a qBittorrent (probado contra un servidor simulado), y `tests/` con
+  **77 casos, 0 mal**.
+- **Pantallas nuevas:** pestana **Buscar** (cualquier cosa, sin TMDB, con busqueda libre que
+  acorta el nombre si no hay coincidencia) y pestana **Descargas** (progreso en vivo cada 5 s,
+  pausar/reanudar/quitar, y lista de lo mandado). Botones ⬇ tambien en la ficha de la serie,
+  en el catalogo, en el buscador, en «por mejorar» y en Deseos.
+- **Bug de fondo arreglado:** el catalogo solo miraba la biblioteca cuando se pulsaba «Importar
+  carpeta»; lo agregado despues salia como «faltante» aunque estuviera en el NAS (caso Aladdin).
+  Ahora `catalog.refresh_imported_roots()` vuelve a recorrer las carpetas ya importadas al abrir
+  Catalogo/Faltantes (como mucho cada 15 min, en hilo aparte, `NAS_AUTO_REFRESH=0` lo apaga en
+  pruebas). De paso: `import_folder` ya recorre con la misma forma de ruta que guarda (antes podia
+  dejar filas repetidas en Windows).
+
+### Lo aprendido hoy (para no repetirlo)
+- **Container Manager se come la sangria** al cargar/pegar un `docker-compose.yml`: el YAML queda
+  al margen y falla con "Property X is not allowed". Solucion que funciona: el mismo compose
+  escrito en **una sola linea JSON** (JSON es YAML valido). Archivo listo: `qbittorrent/docker-compose.yml`.
+- En Container Manager, **Ruta** es un selector de carpetas del NAS (con «Crear carpeta»), y
+  **Examinar** sube un archivo **del PC** (el Escritorio), no del NAS. Mezclar eso hace perder
+  media hora.
+- **qBittorrent** (imagen `lscr.io/linuxserver/qbittorrent`): puerto web 8085, usuario `admin`, y
+  la contrasena temporal sale en el **Registro** del contenedor. Al entrar obliga a cambiarla.
+  qB 5.x responde **401** si el usuario/contrasena no coinciden y **403** si bloquea la IP por
+  intentos fallidos (se limpia reiniciando el contenedor). Solucion estable: marcar *Bypass
+  authentication for clients in whitelisted IP subnets* y agregar `172.16.0.0/12` (la app entra
+  sin contrasena). Se le puso `max_ratio=0` para que deje de sembrar al terminar: la app mueve el
+  archivo a la biblioteca y si no, el torrent queda en error.
+- **EliteTorrent** (`app/sources.py`): busqueda `?s=`, los episodios se llaman `Serie NNxNN` y
+  cada uno tiene hasta tres versiones (chapita `latino.png` / `espanol.png` / `vose.png`); el
+  enlace de descarga va tras `acortame-esto.com/s.php?i=`, que es **base64 x4 + rot13** y termina
+  en `/wp-content/uploads/files/<algo>.torrent`. El tamano y la calidad salen en la lista.
+- `python -I` ignora los paquetes del usuario: para probar localmente con `requests`/`bs4` hay que
+  usar `python -X utf8` sin `-I`.
+
+### Pendiente para manana (bugs conocidos)
+1. **Probar la descarga real de punta a punta** en el NAS (elegir opcion → Bajar → verla en
+   Descargas → terminar → aparecer en la bandeja → mover a Jellyfin).
+2. **Aladdin**: confirmar que al reabrir Faltantes ya no sale; si sigue, su carpeta nunca se
+   importo y hay que agregarla a las raices/importar una vez.
+3. **Archivos rotos** (pantalla Salud): todavia no tienen boton ⬇ (falta conectarlo, es lo mismo
+   que ya tienen las peliculas).
+4. **Lote**: «bajar los N que faltan» de una serie entera (hoy es capitulo por capitulo).
+5. Revisar el motor **carpeta** (JDownloader/.crawljob) en el NAS: no se probo; quedo qBittorrent.
+6. Aviso al terminar una descarga (ntfy/Discord/Telegram) y contador en la pestana Descargas.
