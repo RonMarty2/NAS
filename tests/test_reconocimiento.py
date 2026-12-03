@@ -198,6 +198,13 @@ def casos_confirmar(fallos):
                  if not re.search(r"(\.count|\.id|\['id'\])$", e)]
         if malos:
             fallos.append(f"{nombre}: texto dentro de un on...=\"\": {malos}")
+        # El <script> de una plantilla no se compila al renderizar: un desbalance
+        # de llaves rompe la página EN EL NAVEGADOR y se ve «vacía» sin error.
+        # Caso real (04-12-2026): Descargas salía sin la lista porque al insertar
+        # el bloque de yt-dlp se partió en dos el bucle de las descargas directas.
+        for js in re.findall(r"<script>(.*?)</script>", texto, re.S):
+            if js.count("{") != js.count("}") or js.count("(") != js.count(")"):
+                fallos.append(f"{nombre}: llaves o paréntesis desbalanceados en un <script>")
     return len(nombres)
 
 

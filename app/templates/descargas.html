@@ -210,14 +210,6 @@
           card.querySelector("small").textContent = linea;
           lista.appendChild(card);
         });
-          if (d.mensaje) { linea += " · " + d.mensaje; }
-          card.innerHTML = "<h3>⬇ directo · <span></span></h3>" +
-            '<div class="dl-bar"><span style="width:' + Math.max(1, Math.min(100, pct)) + '%"></span></div>' +
-            "<small></small>";
-          card.querySelector("h3 span").textContent = d.nombre;
-          card.querySelector("small").textContent = linea;
-          lista.appendChild(card);
-        });
         data.items.forEach(function (t) {
           var card = document.createElement("div");
           card.className = "dl-card";
