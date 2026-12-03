@@ -1213,7 +1213,8 @@ def download_list(limit: int = 20):
 
 
 @app.post("/descargas/lote")
-def download_batch(tmdb_id: int = Form(0), season: int = Form(0), episodes: str = Form("")):
+def download_batch(tmdb_id: int = Form(0), season: int = Form(0), episodes: str = Form(""),
+                   force: int = Form(0)):
     """Baja de una vez lo que falta de una temporada (o de la serie entera).
 
     Capítulo por capítulo se pedía a mano; con temporadas de 20 huecos eso no se
@@ -1223,7 +1224,8 @@ def download_batch(tmdb_id: int = Form(0), season: int = Form(0), episodes: str 
         return JSONResponse({"ok": False, "mensaje": "Falta la serie.",
                              "enviados": [], "sin_opciones": [], "ya": []})
     lista = [int(x.strip()) for x in (episodes or "").split(",") if x.strip().isdigit()]
-    return JSONResponse(downloads.lote(tmdb_id, season or None, lista or None))
+    return JSONResponse(downloads.lote(tmdb_id, season or None, lista or None,
+                                       force=bool(force)))
 
 
 @app.post("/descargas/enlace")

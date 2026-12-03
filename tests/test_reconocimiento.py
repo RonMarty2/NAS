@@ -401,6 +401,37 @@ def casos_descargas(fallos):
     revisa(len(llamadas) == 2 and len(res["enviados"]) == 1 and res["enviados"][0]["paquete"],
            f"(n) lote: buscó {llamadas} y mandó {res['enviados']}")
 
+    # (o) Caso real (04-12-2026, «Las chicas superpoderosas» T5): 12 capítulos
+    # marcados «sin_opciones» por la app VIEJA bloqueaban el lote 7 días, y el
+    # panel decía «12 ya iban» y no mandaba nada. Con force se buscan igual; y un
+    # envío anotado «enviado» que qBittorrent no tiene (envío fantasma) no bloquea.
+    db.add_download(kind="series", tmdb_id=555010, season=1, episode=3, status="sin_opciones",
+                    message="Encontraron algo (EliteTorrent 36) pero ninguna copia")
+    db.add_download(kind="series", tmdb_id=555010, season=1, episode=4, status="enviado",
+                    title="fantasma", link="magnet:?xt=urn:btih:" + "ee" * 20)
+    llamadas.clear()
+
+    def buscar_con_opcion(tmdb_id, s, e, extra=""):
+        llamadas.append((s, e))
+        return {"options": [{"title": "Serie Descarga 1x0%d" % e, "season": 1, "episode": e,
+                             "size": 10, "seeds": 5, "page": "p%d" % e,
+                             "link": "magnet:?xt=urn:btih:" + "ab" * 20}], "mensaje": ""}
+
+    downloads.search_episode = buscar_con_opcion
+    downloads.send = lambda option, **kw: {"ok": True, "mensaje": "Enviado."}
+    downloads.qb_list = lambda category="nas-organizer": {"ok": True, "items": []}
+    try:
+        sin_forzar = downloads.lote(555010, season=1, episodes=[3, 4])
+        forzado = downloads.lote(555010, season=1, episodes=[3, 4], force=True)
+    finally:
+        downloads.search_episode, downloads.send = buscar_original, enviar_original
+    # Sin forzar: el fantasma se manda (qBittorrent no lo tenía) y el «sin_opciones»
+    # viejo sigue bloqueado, pero se dice.
+    revisa(len(sin_forzar["enviados"]) == 1 and len(sin_forzar["ya"]) == 1,
+           f"(o) sin forzar: mandó {len(sin_forzar['enviados'])} y bloqueó {len(sin_forzar['ya'])}")
+    revisa(forzado["ok"] and len(forzado["enviados"]) == 2,
+           f"(o) forzado no mandó los 2: {forzado}")
+
     return n
 
 

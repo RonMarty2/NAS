@@ -717,7 +717,20 @@ def _reintento_dias():
         return 7
 
 
-def lote(tmdb_id, season=None, episodes=None, max_at_once=None):
+def _en_qbittorrent():
+    """Qué hashes tiene de verdad qBittorrent (la app anotó «enviado» antes
+    y algunos nunca llegaron: el motor era JDownloader y no había carpeta).
+
+    Sin esto, un envío fantasma bloquea el capítulo para siempre: el lote dice
+    «ya iba» y no manda nada, y en Descargas no aparece nada.
+    """
+    data = qb_list()
+    if not data.get("ok"):
+        return None
+    return {(t.get("hash") or "").lower() for t in data.get("items") or []}
+
+
+def lote(tmdb_id, season=None, episodes=None, max_at_once=None, force=False):
     """Baja los capítulos que faltan, de a varios, sin repetir lo que ya va.
 
     - No vuelve a mandar un capítulo que ya está enviado o bajando.
@@ -736,15 +749,25 @@ def lote(tmdb_id, season=None, episodes=None, max_at_once=None):
         return {"ok": False, "mensaje": "No queda nada por bajar en esa temporada.",
                 "enviados": [], "sin_opciones": [], "ya": []}
     dias = _reintento_dias()
-    a_buscar, ya, cubiertos = [], [], {}
+    a_buscar, ya, cubiertos, perdidos = [], [], {}, 0
+    en_qb = _en_qbittorrent()
     for s, e in wanted:
         if (s, e) in cubiertos:
             continue
         row = db.download_in_flight(tmdb_id, s, e)
-        if row:
-            ya.append({"season": s, "episode": e, "title": row["title"]})
-            continue
-        if dias and db.download_not_found(tmdb_id, s, e, dias):
+        if row and not force:
+            h = _hash_of(row["link"])
+            if en_qb is None or not h or h in en_qb:
+                ya.append({"season": s, "episode": e, "title": row["title"]})
+                continue
+            # anotado «enviado» pero qBittorrent no lo tiene: envío fantasma
+            try:
+                db.set_download_status(row["id"], "perdido",
+                                       "Se anotó enviado pero qBittorrent no lo tiene.")
+                perdidos += 1
+            except Exception:  # noqa: BLE001
+                pass
+        if not force and dias and db.download_not_found(tmdb_id, s, e, dias):
             ya.append({"season": s, "episode": e, "title": "no encontrado hace poco"})
             continue
         a_buscar.append((s, e))
@@ -781,20 +804,24 @@ def lote(tmdb_id, season=None, episodes=None, max_at_once=None):
                     if os_ == opcion["season"]:
                         cubiertos[(os_, oe)] = True
     buenos = [x for x in enviados if x["ok"]]
-    if buenos or ya:
-        partes = []
-        if buenos:
-            partes.append(f"{len(buenos)} capítulo(s) a descargar")
+    if buenos:
+        partes = [f"{len(buenos)} capítulo(s) a descargar"]
         if ya:
-            partes.append(f"{len(ya)} ya iban o se buscaron hace poco")
+            partes.append(f"{len(ya)} ya iban")
         if sin_opciones:
-            partes.append(f"{len(sin_opciones)} sin opciones")
+            partes.append(f"{len(sin_opciones)} sin ninguna copia en las fuentes")
         mensaje = ", ".join(partes) + "."
+    elif ya:
+        # Nada que mandar, pero no es un error: se dice por qué y se ofrece
+        # buscar igual (los «no encontrado» viejos fueron con la app anterior,
+        # que preguntaba mal y daba 0 opciones).
+        mensaje = (f"{len(ya)} ya iban o se buscaron hace poco. "
+                   "Si quieres volver a buscarlos ahora, pulsa «Buscar igual».")
     else:
         mensaje = (sin_opciones[0].get("mensaje") if sin_opciones
                    else "No había nada que mandar.")
     return {"ok": bool(buenos), "mensaje": mensaje, "enviados": enviados,
-            "sin_opciones": sin_opciones, "ya": ya}
+            "sin_opciones": sin_opciones, "ya": ya, "perdidos": perdidos}
 
 
 # ---------------------------------------------------------------- enlace a mano

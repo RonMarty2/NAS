@@ -557,7 +557,8 @@
       btn.disabled = true;
       btn.textContent = "Mandando…";
       post("/descargas/lote", { tmdb_id: box.dataset.tmdb || 0, season: btn.dataset.season || 0,
-                                 episodes: btn.dataset.eps || "" })
+                                 episodes: btn.dataset.eps || "",
+                                 force: btn.dataset.force === "1" ? 1 : 0 })
         .then(function (res) {
           status(panel, res.mensaje || "Listo.", res.ok ? "dl-ok" : "dl-err");
           btn.textContent = res.ok ? "\u2714 Mandados" : antes;
@@ -569,6 +570,18 @@
             link.style.display = "inline-block";
             link.style.marginTop = "6px";
             panel.appendChild(link);
+          } else if (!res.ok) {
+            // «Ya iban» puede venir de una búsqueda vieja que falló por preguntar
+            // mal: se ofrece buscar de nuevo sin esperar los 7 días.
+            var forzar = document.createElement("button");
+            forzar.type = "button";
+            forzar.className = "btn btn-secondary btn-sm dl-forzar";
+            forzar.dataset.season = btn.dataset.season || "";
+            forzar.dataset.eps = btn.dataset.eps || "";
+            forzar.textContent = "Buscar igual";
+            forzar.title = "Ignora los «no encontrado» de los últimos días y vuelve a buscar";
+            forzar.style.marginTop = "6px";
+            panel.appendChild(forzar);
           }
         })
         .catch(function () {
@@ -613,6 +626,12 @@
       if ((b = ev.target.closest(".dl-open"))) { openBox(b); return; }
       if ((b = ev.target.closest(".dl-ep"))) { search(b); return; }
       if ((b = ev.target.closest(".dl-chip"))) { toggleChip(b); return; }
+      if ((b = ev.target.closest(".dl-forzar"))) {
+        b.dataset.force = "1";
+        b.classList.remove("dl-forzar");
+        lote(b);
+        return;
+      }
       if ((b = ev.target.closest(".dl-lote"))) { lote(b); return; }
       if ((b = ev.target.closest(".dl-best"))) { bestOf(b); return; }
       if ((b = ev.target.closest(".dl-again"))) { again(b); return; }
