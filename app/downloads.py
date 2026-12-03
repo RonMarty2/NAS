@@ -71,7 +71,7 @@ def _variants(title, loose=False):
             out.append(short)
     # búsqueda libre: si son muchas palabras, probar con menos
     words = [w for w in base.replace(":", " ").split() if w]
-    sizes = (4, 3, 2, 1) if loose else (3, 2)
+    sizes = (4, 3, 2, 1) if loose else ()
     if len(words) >= 2:
         for size in sizes:
             if size >= len(words):
