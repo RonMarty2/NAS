@@ -35,13 +35,39 @@
       return fetch(url, { method: "POST", body: body }).then(function (r) { return r.json(); });
     }
 
-    function panelOf(node) { return node.closest(".dl-box").querySelector(".dl-panel"); }
+    function panelOf(node) {
+      var target = node.dataset.dlTarget;
+      if (target) {
+        var host = document.querySelector(target);
+        if (host) { return host.querySelector(".dl-panel"); }
+      }
+      return node.closest(".dl-box").querySelector(".dl-panel");
+    }
+
+    function hostOf(node) {
+      if (node.dataset.dlTarget) {
+        var host = document.querySelector(node.dataset.dlTarget);
+        if (host) { return host; }
+      }
+      return node.closest(".dl-box");
+    }
 
     function status(panel, text, cls) {
       var box = panel.querySelector(".dl-status");
       if (!box) { box = document.createElement("div"); box.className = "dl-status"; panel.insertBefore(box, panel.firstChild); }
       box.className = "dl-status" + (cls ? " " + cls : "");
       box.textContent = text;
+    }
+
+    function openEpisode(btn) {
+      var panel = panelOf(btn);
+      var box = hostOf(btn);
+      panel.hidden = false;
+      panel.dataset.loaded = "1";
+      panel.dataset.season = btn.dataset.season;
+      panel.dataset.episode = btn.dataset.episode;
+      runSearch(panel, box, "");
+      if (panel.scrollIntoView) { panel.scrollIntoView({ block: "center", behavior: "smooth" }); }
     }
 
     function openBox(btn) {
@@ -100,7 +126,7 @@
       var kind = box.dataset.kind || "series";
       var data = { tmdb_id: box.dataset.tmdb || 0, kind: kind, q: extra || "" };
       var where = "";
-      if (kind !== "series") {
+      if (kind === "movie" || kind === "any") {
         data.title = box.dataset.title || "";
         data.year = box.dataset.year || 0;
         where = " la película";
@@ -179,6 +205,7 @@
 
     document.addEventListener("click", function (ev) {
       var b;
+      if ((b = ev.target.closest(".dl-ep-open"))) { openEpisode(b); return; }
       if ((b = ev.target.closest(".dl-open"))) { openBox(b); return; }
       if ((b = ev.target.closest(".dl-ep"))) { search(b); return; }
       if ((b = ev.target.closest(".dl-again"))) { again(b); return; }

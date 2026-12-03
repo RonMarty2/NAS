@@ -53,6 +53,10 @@
           <ul>
             {% for line in show.gaps %}<li>{{ line }}</li>{% endfor %}
           </ul>
+          <div class="dl-box" id="dlSeries" data-kind="episode" data-tmdb="{{ show.tmdb_id }}"
+               data-title="{{ show.title }}{% if show.year %} ({{ show.year }}){% endif %}">
+            <div class="dl-panel" hidden></div>
+          </div>
         </section>
       {% endif %}
 
@@ -82,10 +86,18 @@
           </div>
           <div class="episode-grid">
             {% for ep in season.episodes %}
-              <div class="episode-cell {{ 'owned' if ep.owned else ('unaired' if ep.unaired else 'missing') }}"
-                   title="{% if ep.owned %}{{ ep.filename }}{% elif ep.unaired %}El episodio {{ ep.number }} aún no se estrena{% else %}Te falta el episodio {{ ep.number }}{% endif %}">
+              {% if ep.owned or ep.unaired %}
+              <div class="episode-cell {{ 'owned' if ep.owned else 'unaired' }}"
+                   title="{% if ep.owned %}{{ ep.filename }}{% else %}El episodio {{ ep.number }} aún no se estrena{% endif %}">
                 {{ ep.number }}{% if ep.extra %}*{% endif %}
               </div>
+              {% else %}
+              <button type="button" class="episode-cell missing dl-ep-open"
+                      data-dl-target="#dlSeries" data-season="{{ season.season_number }}" data-episode="{{ ep.number }}"
+                      title="Te falta el episodio {{ ep.number }} — toca para buscarlo">
+                {{ ep.number }}{% if ep.extra %}*{% endif %}
+              </button>
+              {% endif %}
             {% endfor %}
           </div>
         </section>
@@ -155,4 +167,5 @@
       background: rgba(240, 110, 110, 0.12); color: #f08c8c; border: 1px dashed rgba(240, 110, 110, 0.4);
     }
   </style>
+  {% include "descargas_panel.html" %}
 {% endblock %}

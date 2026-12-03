@@ -27,6 +27,13 @@
       {% if s.status == 'faltan' %}
         <span class="lib-state warn">Faltan {{ s.missing_total }}</span>
         <small class="lib-meta">Tienes {{ s.owned_total }} de {{ s.expected_total }}</small>
+        {% if s.tmdb_id %}
+          <div class="dl-box" data-kind="series" data-tmdb="{{ s.tmdb_id }}"
+               data-title="{{ s.title }}{% if s.year %} ({{ s.year }}){% endif %}">
+            <button type="button" class="btn btn-primary btn-sm dl-open">⬇ Descargar</button>
+            <div class="dl-panel" hidden></div>
+          </div>
+        {% endif %}
       {% elif s.status == 'completa' %}
         <span class="lib-state ok">Completa</span>
         <small class="lib-meta">{{ s.owned_total }} de {{ s.expected_total }}{% if s.unaired_total %} · {{ s.unaired_total }} por estrenar{% endif %}</small>
