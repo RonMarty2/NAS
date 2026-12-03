@@ -272,17 +272,22 @@ def _qb_session():
             "username": config.get("qb_user") or "",
             "password": config.get("qb_pass") or "",
         })
-        r.raise_for_status()
     except requests.RequestException as exc:
         return None, f"No pude entrar a qBittorrent: {exc}"
+    respuesta = (r.text or "").strip()
+    if r.status_code == 200 and "ok" in respuesta.lower():
+        return session, ""
+    # Sin contraseña: qBittorrent puede tener permitida esta subred (whitelist).
+    try:
+        if session.get(base + "/api/v2/app/version", timeout=10).status_code == 200:
+            return session, ""
+    except requests.RequestException:
+        pass
     if r.status_code == 403:
         return None, ("qBittorrent bloqueó esta conexión por varios intentos fallidos. "
                       "Reinicia el contenedor qbittorrent y prueba otra vez.")
-    respuesta = (r.text or "").strip()
-    if "ok" not in respuesta.lower():
-        detalle = respuesta[:40] or f"código {r.status_code}"
-        return None, f"qBittorrent rechazó el usuario o la contraseña ({detalle})."
-    return session, ""
+    detalle = respuesta[:40] or f"código {r.status_code}"
+    return None, f"qBittorrent rechazó el usuario o la contraseña ({detalle})."
 
 
 def _qb_prefs(session):
