@@ -176,6 +176,25 @@ CREATE TABLE IF NOT EXISTS wishlist (
     added_at TEXT DEFAULT (datetime('now')),
     UNIQUE(tmdb_id, media_type)
 );
+
+-- Lo que se manda a descargar desde la app (Faltantes / Deseos).
+CREATE TABLE IF NOT EXISTS descargas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT DEFAULT 'series',
+    tmdb_id INTEGER,
+    title TEXT,
+    season INTEGER,
+    episode INTEGER,
+    release TEXT,
+    quality TEXT,
+    audio TEXT,
+    size INTEGER,
+    link TEXT,
+    page TEXT,
+    status TEXT DEFAULT 'enviado',
+    message TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
 """
 
 # Columnas añadidas después de la primera versión (migración para BD existentes).
@@ -534,8 +553,37 @@ def add_wishlist_item(tmdb_id, media_type, title, year, poster_url, overview):
 
 
 def remove_wishlist_item(item_id):
-    with _lock, get_conn() as conn:
+    with _lock, get_conn() as conn:  # noqa: F841 - contexto de conexión
         conn.execute("DELETE FROM wishlist WHERE id=?", (item_id,))
+
+
+def add_download(kind="series", tmdb_id=None, title=None, season=None, episode=None,
+                 release=None, quality=None, audio=None, size=None, link=None, page=None,
+                 status="enviado", message=None):
+    """Anota una descarga enviada (para mostrarla y no mandarla dos veces)."""
+    with _lock, get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO descargas(kind, tmdb_id, title, season, episode, release, quality,"
+            " audio, size, link, page, status, message) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (kind, tmdb_id, title, season, episode, release, quality, audio, size, link, page,
+             status, message))
+        return cur.lastrowid
+
+
+def list_downloads(limit=40):
+    """Últimas descargas enviadas (lo más nuevo primero)."""
+    with _lock, get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM descargas ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+
+def download_in_flight(tmdb_id, season, episode):
+    """¿Ya se mandó este capítulo? Devuelve la fila o None."""
+    with _lock, get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM descargas WHERE tmdb_id=? AND season=? AND episode=?"
+            " AND status IN ('enviado','bajando') ORDER BY id DESC LIMIT 1",
+            (tmdb_id, season, episode)).fetchone()
 
 
 # ---------------- Items (cola y historial) ----------------

@@ -67,6 +67,15 @@ DEFAULTS = {
     "discord_webhook":  "",
     "telegram_token":   "",
     "telegram_chat_id": "",
+    # Descargas desde la app (pestaña Faltantes).
+    # "carpeta" = deja un .crawljob donde JDownloader lo recoge (sin claves).
+    # "qbittorrent" = API web de qBittorrent (con progreso y cancelar).
+    "descarga_motor":   os.environ.get("NAS_DESCARGA_MOTOR", "carpeta"),
+    "jd_folderwatch":   os.environ.get("NAS_JD_FOLDERWATCH", ""),
+    "qb_url":           os.environ.get("NAS_QB_URL", ""),
+    "qb_user":          os.environ.get("NAS_QB_USER", ""),
+    "qb_pass":          os.environ.get("NAS_QB_PASS", ""),
+    "descarga_calidad": "1080P",  # preferida al ordenar las opciones
 }
 
 

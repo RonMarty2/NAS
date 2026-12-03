@@ -413,3 +413,19 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
 - Error UnicodeEncodeError al imprimir nombres con ñ/mojibake: `python -I` ignora PYTHONUTF8. Desde hoy se usa
   `python -I -X utf8 ...`; el hook `comando_pesado.py` avisa si falta. Lecciones nuevas en `CLAUDE.md`
   («Delegar y no gastar de más» y «Nombres con ñ, tildes o mojibake»).
+
+### Sesion 2026-12-02: descargar los faltantes desde la app
+- Nuevo: en **Faltantes**, cada serie trae `⬇ Descargar los N que faltan`; al abrirlo salen los
+  capitulos sueltos, se elige uno, la app busca en **EliteTorrent** y muestra las opciones
+  (**Latino primero**, luego Castellano y Subtitulado, con calidad y tamano) para que Ronald elija
+  una y se mande a descargar. Plan y decisiones en `PLAN_DESCARGAS.md`.
+- Piezas: `app/sources.py` (buscador; el enlace del sitio va escondido tras un acortador y se
+  descifra con base64 x4 + rot13), `app/downloads.py` (orden, envio, buscar `folderwatch`),
+  tabla `descargas`, rutas `/descargas/*`, seccion nueva en Ajustes y 7 casos nuevos en
+  `tests/test_reconocimiento.py` (71 bien, 0 mal).
+- Dos motores de envio: **carpeta** (escribe un `.crawljob` donde JDownloader lo recoge; no pide
+  claves) y **qBittorrent** (API web, con progreso). Se elige en Ajustes; el boton «Buscar en el
+  NAS» localiza la carpeta `folderwatch` de JDownloader.
+- Falta: que Ronald ponga la carpeta de JDownloader (o instale qBittorrent) y probar con un
+  capitulo real desde el NAS. Despues: progreso en el panel, peliculas de sagas y Deseos con el
+  mismo boton, y aviso al terminar.

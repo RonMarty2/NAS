@@ -2031,6 +2031,22 @@ def _details_needed(ids):
     return out
 
 
+def series_titles(tmdb_id):
+    """Cómo se llama la serie aquí y en su idioma original (sin red).
+
+    El buscador del sitio usa a veces el título traducido y a veces el original
+    ('Sobrenatural' / 'Supernatural', 'Big Bang' / 'The Big Bang Theory'), así
+    que se prueban los dos.
+    """
+    detail = _get_json(f"series:{_int(tmdb_id)}") or {}
+    titles = []
+    for value in (detail.get("title"), detail.get("original_title")):
+        value = (value or "").strip()
+        if value and value.lower() not in [t.lower() for t in titles]:
+            titles.append(value)
+    return titles
+
+
 def fetch_series_detail(tmdb_id):
     detail = tmdb.tv_details(tmdb_id)
     if detail:

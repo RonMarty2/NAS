@@ -340,6 +340,7 @@ def tv_details(tmdb_id):
         "tmdb_id": data.get("id"),
         "last_aired": aired,
         "title": data.get("name") or data.get("original_name") or "",
+        "original_title": data.get("original_name") or data.get("name") or "",
         "year": int(date[:4]) if date[:4].isdigit() else None,
         "poster_url": (IMG + data["poster_path"]) if data.get("poster_path") else None,
         "overview": data.get("overview") or "",

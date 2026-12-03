@@ -21,6 +21,36 @@
     </fieldset>
 
     <fieldset>
+      <legend>⬇ Descargas desde la app (Faltantes)</legend>
+      <label>Quién descarga
+        <select name="descarga_motor">
+          <option value="carpeta" {{ 'selected' if cfg['descarga_motor'] != 'qbittorrent' else '' }}>JDownloader (le dejo el enlace en su carpeta vigilada)</option>
+          <option value="qbittorrent" {{ 'selected' if cfg['descarga_motor'] == 'qbittorrent' else '' }}>qBittorrent (con progreso y cancelar)</option>
+        </select></label>
+      <label>Carpeta "folderwatch" de JDownloader
+        <input type="text" name="jd_folderwatch" id="jdFolderwatch" value="{{ cfg['jd_folderwatch'] }}"
+               placeholder="/volume1/docker/jdownloader/config/folderwatch">
+        <button type="button" class="btn btn-secondary" id="findFolderwatch">Buscar en el NAS</button></label>
+      <p class="meta" id="findFolderwatchMsg">Es la carpeta que JDownloader revisa para tomar enlaces nuevos.</p>
+      <label>qBittorrent — dirección web
+        <input type="text" name="qb_url" value="{{ cfg['qb_url'] }}" placeholder="http://192.168.100.178:8085"></label>
+      <label>qBittorrent — usuario
+        <input type="text" name="qb_user" value="{{ cfg['qb_user'] }}"></label>
+      <label>qBittorrent — contraseña
+        <input type="password" name="qb_pass" value="{{ cfg['qb_pass'] }}"></label>
+      <label>Calidad preferida al ordenar las opciones
+        <select name="descarga_calidad">
+          {% for q in ['1080P', '720P', '4K', ''] %}
+            <option value="{{ q }}" {{ 'selected' if cfg['descarga_calidad'] == q else '' }}>{{ q or 'La que sea' }}</option>
+          {% endfor %}
+        </select></label>
+      <p class="meta">El idioma no se pregunta: siempre sale <strong>Latino primero</strong>, luego
+        Castellano y al final subtitulado. Tú eliges la opción en cada capítulo.</p>
+      <button type="button" class="btn btn-secondary" id="testSender">Probar la descarga</button>
+      <p class="meta" id="testSenderMsg"></p>
+    </fieldset>
+
+    <fieldset>
       <legend>Metadatos</legend>
       <label>API key de TheMovieDB (TMDB)
         <input type="text" name="tmdb_api_key" value="{{ cfg['tmdb_api_key'] }}"
@@ -130,4 +160,29 @@
   <form method="post" action="/jellyfin/refresh-full">
     <button class="btn btn-secondary" type="submit">🔁 Actualizar todo en Jellyfin</button>
   </form>
+  <script>
+    (function () {
+      var find = document.getElementById("findFolderwatch");
+      if (find) find.addEventListener("click", function () {
+        var msg = document.getElementById("findFolderwatchMsg");
+        msg.textContent = "Buscando…";
+        fetch("/descargas/detectar").then(function (r) { return r.json(); }).then(function (d) {
+          if (!d.folders || !d.folders.length) {
+            msg.textContent = "No la encontré. Búscala en Container Manager (carpeta montada del contenedor de JDownloader) y pégala aquí.";
+            return;
+          }
+          document.getElementById("jdFolderwatch").value = d.folders[0];
+          msg.textContent = "Encontrada: " + d.folders.join("  ·  ");
+        }).catch(function () { msg.textContent = "No pude buscar."; });
+      });
+      var test = document.getElementById("testSender");
+      if (test) test.addEventListener("click", function () {
+        var msg = document.getElementById("testSenderMsg");
+        msg.textContent = "Probando… (guarda los ajustes antes)";
+        fetch("/descargas/probar", { method: "POST" }).then(function (r) { return r.json(); }).then(function (d) {
+          msg.textContent = (d.ok ? "✅ " : "⚠️ ") + (d.mensaje || "");
+        }).catch(function () { msg.textContent = "No pude probar."; });
+      });
+    })();
+  </script>
 {% endblock %}

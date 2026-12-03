@@ -200,6 +200,87 @@ def casos_confirmar(fallos):
     return len(nombres)
 
 
+RESULTADO_ELITE = """
+<ul class="miniboxs miniboxs-ficha">
+<li>
+<div class=imagen>
+<a href="https://www.elitetorrent.com/series/big-bang-12x24-2/" title="Big Bang 12&#215;24">
+<img src="/x.gif" data-src="https://www.elitetorrent.com/poster.png"/>
+</a>
+<span class="marca estreno" id=idiomacio><i><img src='lazing_new.gif' data-src='https://www.elitetorrent.com/wp-content/themes/EliteTorrent/images/latino.png' title='Pelicula en Espanol Latino'></i></span>
+<span class="marca estreno" style="right:0"><i>720p</i></span>
+<div class=voto1 title="Peso"><span class=dig1>290.00 MBs</span></div>
+</div>
+<div class=meta>
+<a class=nombre href="https://www.elitetorrent.com/series/big-bang-12x24-2/" title="Big Bang 12&#215;24">Big Bang 12&#215;24</a>
+</div>
+</li>
+</ul>
+"""
+
+
+def casos_descargas(fallos):
+    """Buscador, orden y envío de descargas. Sin red."""
+    from app import catalog, downloads, sources
+
+    n = 0
+
+    def revisa(ok, texto):
+        nonlocal n
+        n += 1
+        if not ok:
+            fallos.append(texto)
+
+    # (a) Consultas: los dos nombres de la serie con el capítulo en formato del sitio.
+    q = downloads.build_queries(["La Teoría del Big Bang", "The Big Bang Theory"], 12, 24)
+    revisa(q == ["La Teoría del Big Bang 12x24", "The Big Bang Theory 12x24"], f"(a) consultas: {q}")
+
+    # (b) Orden: latino primero, luego la calidad preferida y lo más liviano.
+    opciones = [
+        {"audio": "vose", "quality": "720P", "size": 1342177280},
+        {"audio": "latino", "quality": "720P", "size": 304108011},
+        {"audio": "castellano", "quality": "1080P", "size": 900000000},
+        {"audio": "", "quality": "", "size": 1},
+    ]
+    orden = [o["audio"] for o in downloads.order(opciones)]
+    revisa(orden == ["latino", "castellano", "vose", ""], f"(b) orden de opciones: {orden}")
+
+    # (c) Una serie no se confunde con otra.
+    revisa(downloads._same_show("Big Bang 12×24", ["The Big Bang Theory"]), "(c) mismo programa")
+    revisa(not downloads._same_show("Stranger Things 2×01", ["The Big Bang Theory"]),
+           "(c) serie ajena aceptada")
+
+    # (d) Tamaños del sitio (coma decimal, MB, GB).
+    tamanos = [sources._num(x) for x in ["1,45 GBs", "771.41 MBs", "167 MBs"]]
+    revisa(tamanos == [1556925644, 808882012, 175112192], f"(d) tamaños: {tamanos}")
+
+    # (e) Chapitas y calidad leídas del HTML real del sitio.
+    leido = sources.parse_results(RESULTADO_ELITE)
+    revisa(len(leido) == 1 and leido[0]["audio"] == "latino" and leido[0]["quality"] == "720P"
+           and leido[0]["season"] == 12 and leido[0]["episode"] == 24
+           and 290000000 < leido[0]["size"] < 320000000,
+           f"(e) lectura del sitio: {leido}")
+
+    # (f) El enlace del acortador (base64 x4 + rot13) vuelve a ser la ruta del .torrent.
+    import base64 as _b64
+    import codecs as _codecs
+    ruta = "/wp-content/uploads/files/serie-1x02-abc.torrent"
+    oculto = _codecs.encode(ruta, "rot13")
+    for _ in range(4):
+        oculto = _b64.b64encode(oculto.encode()).decode()
+    enlace = sources._decode_short(oculto)
+    revisa(enlace == ruta, f"(f) enlace descifrado: {enlace[:60]}")
+
+    # (g) Capítulos que faltan, para pintar los botones (sin red: ficha en caché).
+    _serie(catalog, 555010, "Serie Descarga", _ficha("Serie Descarga", [(1, 4, "2001-01-01")]), [(1, 1), (1, 2)])
+    catalog.invalidate_build()
+    faltan = downloads.missing_episodes(555010)
+    revisa(faltan == [{"season": 1, "episode": 3}, {"season": 1, "episode": 4}],
+           f"(g) capítulos faltantes: {faltan}")
+
+    return n
+
+
 def main():
     db.init_db()
     fallos = []
@@ -214,7 +295,7 @@ def main():
         got = tmdb.sure_match(buscado, "series", anio)
         if (got and got["title"]) != esperado:
             fallos.append(f"buscar {buscado!r}: {got}")
-    total = len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos) + casos_confirmar(fallos)
+    total = len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos) + casos_confirmar(fallos) + casos_descargas(fallos)
     for f in fallos:
         print("FALLA", f)
     print(f"{total - len(fallos)} bien, {len(fallos)} mal")

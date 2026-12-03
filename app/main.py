@@ -12,11 +12,11 @@ from typing import List
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import catalog, comparator, config, dashboard, db, duplicates, filemeta, folders, health, identify, jellyfin, organizer, targets, watcher, wishlist
+from . import catalog, comparator, config, dashboard, db, downloads, duplicates, filemeta, folders, health, identify, jellyfin, organizer, targets, watcher, wishlist
 from .metadata import music as music_meta
 from .metadata import tmdb
 
@@ -963,6 +963,82 @@ def missing_page(request: Request):
     })
 
 
+def _size_label(size):
+    """Tamaño legible (1,45 GB / 290 MB)."""
+    try:
+        size = int(size or 0)
+    except (TypeError, ValueError):
+        size = 0
+    if size <= 0:
+        return ""
+    for unit, step in (("GB", 1024 ** 3), ("MB", 1024 ** 2), ("KB", 1024)):
+        if size >= step:
+            value = size / step
+            return f"{value:.2f} {unit}".replace(".", ",") if value < 10 else f"{value:.0f} {unit}"
+    return f"{size} B"
+
+
+@app.get("/descargas/episodios")
+def download_episodes(tmdb_id: int = 0):
+    """Capítulos que le faltan a una serie (para pintar los botones de descarga)."""
+    return JSONResponse({"episodes": downloads.missing_episodes(tmdb_id)})
+
+
+@app.post("/descargas/buscar")
+def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int = Form(0),
+                    q: str = Form(""), title: str = Form(""), year: int = Form(0),
+                    kind: str = Form("series")):
+    """Busca opciones para un capítulo (o una película) y las devuelve ordenadas."""
+    if kind == "movie":
+        found = downloads.search_movie(title, year or None, extra=q.strip())
+    else:
+        found = downloads.search_episode(tmdb_id, season, episode, extra=q.strip())
+    options = []
+    for option in found["options"][:12]:
+        item = dict(option)
+        item["audio_label"] = downloads.AUDIO_LABEL.get(option.get("audio") or "", "")
+        item["size_label"] = _size_label(option.get("size"))
+        options.append(item)
+    return JSONResponse({"options": options, "queries": found["queries"], "titles": found["titles"]})
+
+
+@app.post("/descargas/enviar")
+def download_send(tmdb_id: int = Form(0), season: int = Form(0), episode: int = Form(0),
+                  kind: str = Form("series"), page: str = Form(""), title: str = Form(""),
+                  quality: str = Form(""), audio: str = Form(""), size: int = Form(0),
+                  link: str = Form("")):
+    """Manda la opción elegida al descargador (JDownloader o qBittorrent)."""
+    option = {"source": "elitetorrent", "page": page, "title": title, "quality": quality,
+              "audio": audio, "size": size, "kind": kind, "link": link}
+    return JSONResponse(downloads.send(option, kind=kind, tmdb_id=tmdb_id or None,
+                                       season=season or None, episode=episode or None,
+                                       link=link or None))
+
+
+@app.post("/descargas/probar")
+def download_test():
+    """Prueba el motor de descarga configurado (sin descargar nada)."""
+    return JSONResponse(downloads.test_sender())
+
+
+@app.get("/descargas/detectar")
+def download_detect():
+    """Busca la carpeta `folderwatch` de JDownloader en el NAS."""
+    return JSONResponse({"folders": downloads.find_folderwatch()})
+
+
+@app.get("/descargas/lista")
+def download_list(limit: int = 20):
+    """Lo último que se mandó a descargar (para el panel)."""
+    rows = []
+    for row in db.list_downloads(max(1, min(limit, 100))):
+        item = dict(row)
+        item["size_label"] = _size_label(item.get("size"))
+        item["audio_label"] = downloads.AUDIO_LABEL.get(item.get("audio") or "", "")
+        rows.append(item)
+    return JSONResponse({"downloads": rows})
+
+
 @app.get("/catalog/series", response_class=HTMLResponse)
 def catalog_series_page(request: Request, tmdb_id: int = 0, aviso: str = ""):
     """Detalle de una serie: qué capítulos tienes y cuáles faltan, por temporada."""
@@ -1459,6 +1535,9 @@ def settings_save(
     app_url: str = Form(""), ntfy_server: str = Form(""), ntfy_topic: str = Form(""),
     discord_webhook: str = Form(""), telegram_token: str = Form(""),
     telegram_chat_id: str = Form(""),
+    descarga_motor: str = Form("carpeta"), jd_folderwatch: str = Form(""),
+    qb_url: str = Form(""), qb_user: str = Form(""), qb_pass: str = Form(""),
+    descarga_calidad: str = Form("1080P"),
 ):
     for key, val in {
         "downloads_dir": downloads_dir, "library_roots": library_roots,
@@ -1471,6 +1550,9 @@ def settings_save(
         "app_url": app_url, "ntfy_server": ntfy_server, "ntfy_topic": ntfy_topic,
         "discord_webhook": discord_webhook, "telegram_token": telegram_token,
         "telegram_chat_id": telegram_chat_id,
+        "descarga_motor": descarga_motor, "jd_folderwatch": jd_folderwatch,
+        "qb_url": qb_url, "qb_user": qb_user, "qb_pass": qb_pass,
+        "descarga_calidad": descarga_calidad,
     }.items():
         config.set(key, val.strip())
     # Al guardar (p.ej. tras poner la API key) reintentamos identificar lo pendiente.
