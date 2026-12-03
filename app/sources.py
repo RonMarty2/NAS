@@ -30,6 +30,9 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 TIMEOUT = (8, 25)
 
 _ELITE = "https://www.elitetorrent.com"
+# Cuando el dominio principal no contesta (se cae o lo bloquean), se prueban los
+# espejos. El contenido es el mismo: el mismo parser, la misma búsqueda.
+_ELITE_ESPEJOS = ("https://www.elitetorrent.wf", "https://www.elitetorrent.bz")
 
 # Nombre del idioma según la chapita que pinta el sitio.
 _AUDIO_IMG = {
@@ -162,23 +165,24 @@ def search_elitetorrent(query):
     Con turno: el plan manda 3-5 consultas por fuente a la vez y el sitio no
     quiere ráfagas (empezó a responder vacío).
     """
-    for intento in (0, 1):
-        with _ELITE_TURNO_LOCK:
-            ahora = time.monotonic()
-            espera = max(0.0, _ELITE_TURNO["t"] + 0.4 - ahora)
-            _ELITE_TURNO["t"] = ahora + espera
-        if espera:
-            time.sleep(espera)
-        try:
-            r = _session().get(_ELITE + "/", params={"s": query}, timeout=TIMEOUT)
-            r.raise_for_status()
-        except requests.RequestException:
-            time.sleep(0.6)
-            continue
-        if not r.text.strip():            # respuesta vacía = nos apuró: otro intento
-            time.sleep(0.8)
-            continue
-        return parse_results(r.text)
+    for base in (_ELITE,) + _ELITE_ESPEJOS:
+        for intento in (0, 1):
+            with _ELITE_TURNO_LOCK:
+                ahora = time.monotonic()
+                espera = max(0.0, _ELITE_TURNO["t"] + 0.4 - ahora)
+                _ELITE_TURNO["t"] = ahora + espera
+            if espera:
+                time.sleep(espera)
+            try:
+                r = _session().get(base + "/", params={"s": query}, timeout=TIMEOUT)
+                r.raise_for_status()
+            except requests.RequestException:
+                time.sleep(0.6)
+                continue
+            if not r.text.strip():        # respuesta vacía = nos apuró: otro intento
+                time.sleep(0.8)
+                continue
+            return parse_results(r.text)
     return []
 
 
@@ -303,6 +307,10 @@ def source_table():
     hacer un ciclo de importaciones (feed_sources usa los ayudantes de este)."""
     from . import feed_sources
     return {
+        "elitetorrent": ("EliteTorrent", search_elitetorrent),
+        "nyaa": ("Nyaa", feed_sources.search_nyaa),
+        "sukebei": ("Sukebei", feed_sources.search_sukebei),
+        "tpb": ("The Pirate Bay", feed_sources.search_tpb),
         "elitetorrent": ("EliteTorrent", search_elitetorrent),
         "nyaa": ("Nyaa", feed_sources.search_nyaa),
         "sukebei": ("Sukebei", feed_sources.search_sukebei),
@@ -461,6 +469,34 @@ def search(query, source="all"):
     if source in ("all", "", None):
         return search_all(query)
     return _one(source, query)
+
+
+# ---------------------------------------------------------------- diagnóstico
+def probe(query="", only=None):
+    """Mide cada fuente desde donde corre la app (el NAS): ¿responde? ¿cuánto tarda?
+
+    Esto existe porque el PC y el NAS no ven la misma internet: varios sitios que
+    desde el PC no abren sí responden desde el NAS (y al revés). Sin medir, se
+    eligen fuentes de oído.
+    """
+    query = (query or "").strip() or "big bang theory S07E06"
+    table = source_table()
+    slugs = ([only] if isinstance(only, str) else list(only)) if only else enabled_sources()
+    salida = []
+    for slug in slugs:
+        if slug not in table:
+            continue
+        label, funcion = table[slug]
+        t0 = time.monotonic()
+        error, opciones = "", []
+        try:
+            opciones = funcion(query) or []
+        except Exception as exc:  # noqa: BLE001 - se informa, no se esconde
+            error = f"{type(exc).__name__}: {str(exc)[:120]}"
+        salida.append({"fuente": slug, "etiqueta": label, "ok": bool(opciones),
+                       "opciones": len(opciones), "ms": int((time.monotonic() - t0) * 1000),
+                       "error": error})
+    return salida
 
 
 # ---------------------------------------------------------------- Prowlarr

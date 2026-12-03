@@ -97,6 +97,38 @@
         .fuente { display: flex; gap: 6px; align-items: center; font-size: 0.85rem; }
       </style>
       <button type="button" class="btn btn-secondary" id="testSender">Probar la descarga</button>
+      <button type="button" class="btn btn-secondary" id="testFuentes">Probar las fuentes</button>
+      <p class="meta" id="testFuentesMsg">Mide cada buscador <strong>desde el NAS</strong> (no desde
+        el PC: la conexión no es la misma) y dice cuántas opciones trae y cuánto tarda.</p>
+      <div id="testFuentesLista" class="meta"></div>
+      <script>
+        (function () {
+          var boton = document.getElementById("testFuentes");
+          var lista = document.getElementById("testFuentesLista");
+          if (!boton) { return; }
+          boton.addEventListener("click", function () {
+            boton.disabled = true;
+            lista.textContent = "Midiendo… (hasta 20 s)";
+            fetch("/descargas/fuentes", { cache: "no-store" })
+              .then(function (r) { return r.json(); })
+              .then(function (d) {
+                lista.textContent = "Consulta de prueba: " + d.query;
+                (d.fuentes || []).forEach(function (f) {
+                  var linea = document.createElement("div");
+                  linea.textContent = (f.ok ? "✔ " : "✖ ") + f.etiqueta + ": " +
+                    (f.ok ? f.opciones + " opciones" : (f.error || "0 opciones")) +
+                    " · " + f.ms + " ms";
+                  lista.appendChild(linea);
+                });
+                boton.disabled = false;
+              })
+              .catch(function () {
+                lista.textContent = "No pude medir las fuentes.";
+                boton.disabled = false;
+              });
+          });
+        })();
+      </script>
       <p class="meta" id="testSenderMsg"></p>
     </fieldset>
 

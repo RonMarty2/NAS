@@ -89,7 +89,10 @@ DEFAULTS = {
     # varios capítulos se deja pasar aunque pese más: se mira por capítulo.
     "descarga_max_gb": "0",
     # Semillas mínimas. 0 = se muestran todas (y se marca «sin semillas»).
-    "descarga_min_semillas": "0",
+    # Semillas mínimas. 1 = fuera lo que nadie está compartiendo (TPB y Nyaa las
+    # publican; EliteTorrent no las dice y por eso no se filtra). Antes el 0 %
+    # ocupaba la lista con copias muertas: «de 10, 1 baja».
+    "descarga_min_semillas": "1",
     # Palabras que descartan un resultado (no son el capítulo: son basura suelta).
     # OJO: no se reusa `junk_patterns`, que trae «rarbg» (un grupo real de releases).
     "descarga_basura": "sample,trailer,muestra,teaser",

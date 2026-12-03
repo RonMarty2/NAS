@@ -1194,6 +1194,18 @@ def download_by_link(link: str = Form(""), name: str = Form("")):
     return JSONResponse(downloads.send_link(link, name))
 
 
+@app.get("/descargas/fuentes")
+def download_sources(q: str = ""):
+    """¿Qué fuentes responden desde el NAS? Con números, no con fe.
+
+    Cada botón Bajar pregunta a cuatro sitios; si uno está caído o el nombre no
+    aparece, la app dice qué pasó. Esto lo mide aquí, donde corre la app, porque
+    la conexión del NAS no es la del PC.
+    """
+    return JSONResponse({"query": q or "big bang theory S07E06",
+                         "fuentes": sources.probe(q)})
+
+
 @app.get("/dota")
 def dota_state():
     """¿Hay partida? (lo muestra Descargas y lo consulta el agente del PC)."""
