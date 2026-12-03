@@ -1410,6 +1410,15 @@ def health_delete(path: str = Form("")):
 
 # ---------------- Lista de deseos ----------------
 
+@app.get("/buscar", response_class=HTMLResponse)
+def search_any_page(request: Request):
+    """Buscar cualquier cosa (pelicula, serie, anime…) y bajarla, sin depender de TMDB."""
+    return templates.TemplateResponse(request, "buscar.html", {
+        "request": request, "tabs": TABS, "active": "buscar", "page": "buscar",
+        "tab_counts": db.pending_counts(), **_base_context(),
+    })
+
+
 @app.get("/wishlist", response_class=HTMLResponse)
 def wishlist_page(request: Request, q: str = "", media_type: str = "movie"):
     media_type = media_type if media_type in ("movie", "series") else "movie"

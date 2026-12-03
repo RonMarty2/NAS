@@ -55,7 +55,7 @@ def _same_show(option_title, titles):
     return not checked  # sin título de referencia no se descarta nada
 
 
-def _variants(title):
+def _variants(title, loose=False):
     """Formas del nombre que usan los sitios: sin año, sin lo que va tras ':'...
 
     'Alien: Covenant (2017)' -> ['Alien: Covenant (2017)', 'Alien: Covenant', 'Alien']
@@ -69,10 +69,20 @@ def _variants(title):
         short = base.split(":")[0].strip()
         if short and short.lower() not in [c.lower() for c in out]:
             out.append(short)
+    # búsqueda libre: si son muchas palabras, probar con menos
+    words = [w for w in base.replace(":", " ").split() if w]
+    sizes = (4, 3, 2, 1) if loose else (3, 2)
+    if len(words) >= 2:
+        for size in sizes:
+            if size >= len(words):
+                continue
+            shorter = " ".join(words[:size])
+            if len(shorter) >= 4 and shorter.lower() not in [c.lower() for c in out]:
+                out.append(shorter)
     return out
 
 
-def build_queries(titles, season=None, episode=None, extra=""):
+def build_queries(titles, season=None, episode=None, extra="", loose=False):
     """Consultas para el buscador del sitio: 'Serie 7x06' con los dos títulos."""
     out = []
     tail = ""
@@ -81,10 +91,10 @@ def build_queries(titles, season=None, episode=None, extra=""):
     extra_variants = {v.lower() for v in _variants(extra)} if extra else set()
     expanded = []
     for title in ([extra] if extra else []) + list(titles):
-        for variant in _variants(title):
+        for variant in _variants(title, loose):
             if variant.lower() not in [v.lower() for v in expanded]:
                 expanded.append(variant)
-    for title in expanded[:4]:
+    for title in expanded[:6]:
         # si el nombre escrito a mano ya trae "1x03", no se repite
         add_tail = "" if (title.lower() in extra_variants
                            and re.search(r"\d{1,2}\s*[x×]\s*\d{1,3}", title)) else tail
@@ -142,7 +152,7 @@ def search_episode(tmdb_id, season, episode, extra=""):
 def search_movie(title, year=None, extra="", kinds=("movie",)):
     """Opciones para una película (título y, si se sabe, año)."""
     titles = [title] if title else []
-    queries = build_queries(titles, extra=extra)
+    queries = build_queries(titles, extra=extra, loose=len(kinds) > 1)
     if year:
         queries = [f"{title} {year}" for title in titles[:1]] + queries
     seen, options = set(), []
