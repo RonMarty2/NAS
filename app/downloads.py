@@ -542,9 +542,12 @@ def search_episode(tmdb_id, season, episode, extra=""):
         plan = plan + plan2
     adult = is_adult(*titles) or any(o.get("adult") for o in options)
     options = order(dedupe(options), adult=adult)
+    # El «quién tiene qué» se cuenta como dato; solo es mensaje cuando no hay nada
+    # (si hay 31 opciones, decir «ninguna copia es ese capítulo» sobra y confunde).
     return {"titles": titles, "queries": [q for _s, q in plan], "options": options,
             "adulto": adult, "audio_hint": audio_hint(adult),
-            "por_fuente": por_fuente, "mensaje": por_fuente_message(por_fuente)}
+            "por_fuente": por_fuente,
+            "mensaje": "" if options else por_fuente_message(por_fuente)}
 
 
 def search_movie(title, year=None, extra="", kinds=("movie",)):
@@ -573,8 +576,8 @@ def search_movie(title, year=None, extra="", kinds=("movie",)):
     options = order(dedupe(options), adult=adult)
     options.sort(key=lambda o: -int(o.get("score") or 0))
     return {"titles": titles, "queries": [q for _s, q in plan], "options": options,
-            "adulto": adult, "audio_hint": audio_hint(adult),
-            "por_fuente": por_fuente, "mensaje": por_fuente_message(por_fuente)}
+            "adulto": adult, "audio_hint": audio_hint(adult), "por_fuente": por_fuente,
+            "mensaje": "" if options else por_fuente_message(por_fuente)}
 
 
 def search_anything(text, kinds=("movie", "series")):
@@ -715,7 +718,6 @@ def send_link(link, name=""):
     link = (link or "").strip()
     if not link:
         return {"ok": False, "mensaje": "Pega un enlace (imán, .torrent o http)."}
-    motor = (config.get("descarga_motor") or "carpeta").strip().lower()
     bajo = link.lower().split("?")[0]
     nombre = (name or "").strip() or urllib.parse.unquote(link.rsplit("/", 1)[-1])[:90]
     if link.startswith("magnet:"):
@@ -744,6 +746,22 @@ def send_link(link, name=""):
 
 
 # ---------------------------------------------------------------- enviar
+
+def motor():
+    """Quién descarga, ya resuelto (no solo lo que dice el ajuste).
+
+    El ajuste puede decir «JDownloader» y no haber JDownloader (en el NAS pasó:
+    `/descargas/detectar` devolvía `[]`), y entonces el botón Bajar fallaba con
+    «no encontré la carpeta». Si está configurado qBittorrent, se usa qBittorrent:
+    elegir un camino que funcione, no el que dice el ajuste.
+    """
+    pedido = (config.get("descarga_motor") or "carpeta").strip().lower()
+    if pedido == "qbittorrent":
+        return "qbittorrent"
+    if (config.get("qb_url") or "").strip() and not (crawljob_dir() or "").strip():
+        return "qbittorrent"
+    return pedido
+
 
 def find_folderwatch(roots=None, max_depth=4):
     """Busca la carpeta `folderwatch` de JDownloader bajo las carpetas de Docker.
@@ -934,6 +952,8 @@ _QB_STATE = {
     "forcedUP": "sembrando (forzado)", "metaDL": "pidiendo la ficha del torrent",
     "missingFiles": "faltan archivos", "moving": "moviendo", "pausedDL": "en pausa",
     "pausedUP": "terminado (sembrando)", "queuedDL": "en cola", "queuedUP": "en cola",
+    # 5.x llama stop/start a pausar/reanudar: los estados cambiaron de nombre.
+    "stoppedDL": "en pausa", "stoppedUP": "terminado (sembrando)",
     "stalledDL": "sin semillas, esperando", "stalledUP": "sembrando",
     "uploading": "sembrando", "error": "error", "unknown": "sin dato",
 }
@@ -1083,23 +1103,29 @@ def qb_action(hashes, action):
     if not session:
         return {"ok": False, "mensaje": error}
     base = session.headers["Referer"]
-    rutas = {"pausar": "/api/v2/torrents/pause", "reanudar": "/api/v2/torrents/resume",
-             "borrar": "/api/v2/torrents/delete", "quitar": "/api/v2/torrents/delete",
-             "sinlimite": "/api/v2/app/setPreferences"}
-    ruta = rutas.get(action)
-    if not ruta:
+    # qBittorrent 5 renombró pause/resume a stop/start (en 5.3.1 «pause» da 404).
+    # Se prueban las dos formas: sirve igual con 4.x (Synology suele traer una 4)
+    # y con 5.x. Antes, en 5.x, el botón Pausar no hacía nada.
+    rutas = {"pausar": ("/api/v2/torrents/stop", "/api/v2/torrents/pause"),
+             "reanudar": ("/api/v2/torrents/start", "/api/v2/torrents/resume"),
+             "borrar": ("/api/v2/torrents/delete",), "quitar": ("/api/v2/torrents/delete",)}
+    if action not in rutas:
         return {"ok": False, "mensaje": "Acción desconocida."}
     datos = {"hashes": hashes}
     # «Quitar» borra también lo bajado: si se deja con deleteFiles=false, el archivo
     # a medias (y su .!qB temporal) se quedan en la carpeta para siempre.
     # `conservar` es para cuando ya está completo y se quiere el archivo.
     datos["deleteFiles"] = "true" if action == "borrar" else "false"
-    try:
-        r = session.post(base + ruta, timeout=15, data=datos)
-        r.raise_for_status()
-    except requests.RequestException as exc:
-        return {"ok": False, "mensaje": f"qBittorrent no respondió: {exc}"}
-    return {"ok": True, "mensaje": "Listo."}
+    ultimo = ""
+    for ruta in rutas[action]:
+        try:
+            r = session.post(base + ruta, timeout=15, data=datos)
+            r.raise_for_status()
+            return {"ok": True, "mensaje": "Listo."}
+        except requests.RequestException as exc:
+            ultimo = str(exc)[:80]
+            continue
+    return {"ok": False, "mensaje": f"qBittorrent no respondió: {ultimo}"}
 
 
 def send(option, kind="series", tmdb_id=None, season=None, episode=None, link=None):
@@ -1124,8 +1150,7 @@ def send(option, kind="series", tmdb_id=None, season=None, episode=None, link=No
         name = option.get("title") or name
     notes = " · ".join(x for x in (option.get("audio") and AUDIO_LABEL.get(option["audio"]),
                                    option.get("quality"), option.get("page")) if x)
-    motor = (config.get("descarga_motor") or "carpeta").strip().lower()
-    if motor == "qbittorrent":
+    if motor() == "qbittorrent":
         result = send_qbittorrent(option["link"], name)
     else:
         target = crawljob_dir()
