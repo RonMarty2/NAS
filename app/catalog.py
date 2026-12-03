@@ -1507,6 +1507,37 @@ def enrich_unmatched_series(limit=None, progress=None):
     return matched
 
 
+def known_roots():
+    """Las carpetas de biblioteca que ya se importaron alguna vez."""
+    out = []
+    for row in db.list_catalog_files():
+        root = row["import_root"]
+        if root and root not in out and os.path.isdir(root):
+            out.append(root)
+    return out
+
+
+def refresh_imported_roots(enrich_limit=10, progress=None):
+    """Vuelve a recorrer las carpetas ya importadas para ver archivos nuevos.
+
+    Sin esto, todo lo que se agregue al NAS después de la última importación
+    figuraría como «faltante» aunque lo tengas. Es idempotente: los archivos
+    sin cambios solo se marcan como vistos.
+    """
+    roots = known_roots()
+    total = {"scanned": 0, "matched": 0, "roots": 0, "message": ""}
+    for root in roots:
+        result = import_folder(root, enrich_limit=enrich_limit, progress=progress)
+        total["scanned"] += result.get("scanned", 0)
+        total["matched"] += result.get("matched", 0)
+        total["roots"] += 1
+    if total["roots"]:
+        invalidate_build()
+    total["message"] = (f"Biblioteca revisada: {total['scanned']} archivo(s) en "
+                         f"{total['roots']} carpeta(s), {total['matched']} reconocidos.")
+    return total
+
+
 def import_folder(root, enrich_limit=80, progress=None):
     """Importa una carpeta existente de biblioteca bajo demanda.
 
@@ -1530,7 +1561,7 @@ def import_folder(root, enrich_limit=80, progress=None):
     # Precargamos lo ya catalogado en un dict (una consulta) en vez de una
     # consulta por archivo. En bibliotecas grandes eso evita miles de queries.
     existing_by_path = {row["path"]: row for row in db.list_catalog_files()}
-    for path in _iter_video_files(root):
+    for path in _iter_video_files(import_root):
         scanned += 1
         try:
             stat = os.stat(path)
@@ -1622,7 +1653,7 @@ def import_folder(root, enrich_limit=80, progress=None):
             errors += 1
     if touched:
         db.touch_catalog_files_bulk(touched, scan_ts, import_root)
-    db.mark_catalog_missing_under_root(root, scan_ts)
+    db.mark_catalog_missing_under_root(import_root, scan_ts)
     return {
         "scanned": scanned,
         "matched": matched,

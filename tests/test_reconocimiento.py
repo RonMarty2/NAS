@@ -12,7 +12,7 @@ TMP = tempfile.mkdtemp()
 DOWNLOADS = os.path.join(TMP, "descargas")
 VIDEO = os.path.join(TMP, "video")
 os.environ.update(NAS_DB_PATH=os.path.join(TMP, "nas.db"), NAS_DOWNLOADS_DIR=DOWNLOADS,
-                  NAS_LIBRARY_ROOTS=VIDEO, TMDB_API_KEY="prueba")
+                  NAS_LIBRARY_ROOTS=VIDEO, TMDB_API_KEY="prueba", NAS_AUTO_REFRESH="0")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app import db, identify          # noqa: E402
@@ -281,6 +281,40 @@ def casos_descargas(fallos):
     return n
 
 
+def casos_biblioteca(fallos):
+    """Lo que se agrega al NAS debe aparecer solo (sin reimportar a mano).
+
+    El caso real: «la app dice que me falta una película y la estoy viendo».
+    """
+    from app import catalog, config
+    from app.metadata import tmdb
+
+    n = 0
+
+    def revisa(ok, texto):
+        nonlocal n
+        n += 1
+        if not ok:
+            fallos.append(texto)
+
+    tmdb.configured = lambda: True
+    tmdb.best_match = lambda *a, **k: None  # sin red
+    config.set("library_roots", VIDEO)
+
+    root = os.path.normpath(os.path.join(VIDEO, "peli_nuevas"))
+    _archivo(root, "Aladdin (1992).mkv")
+    catalog.import_folder(root, enrich_limit=0)
+    _archivo(root, "Aladdin y el rey de los ladrones (1996).mkv")
+    resultado = catalog.refresh_imported_roots(enrich_limit=0)
+
+    nombres = [r["filename"] for r in db.list_catalog_files() if r["path"].startswith(root)]
+    revisa("Aladdin y el rey de los ladrones (1996).mkv" in nombres,
+           f"biblioteca: el archivo nuevo no apareció ({nombres})")
+    revisa(len(nombres) == len(set(nombres)), f"biblioteca: filas repetidas {nombres}")
+    revisa(resultado["roots"] >= 1, "biblioteca: no revisó ninguna carpeta")
+    return n
+
+
 def main():
     db.init_db()
     fallos = []
@@ -295,7 +329,7 @@ def main():
         got = tmdb.sure_match(buscado, "series", anio)
         if (got and got["title"]) != esperado:
             fallos.append(f"buscar {buscado!r}: {got}")
-    total = len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos) + casos_confirmar(fallos) + casos_descargas(fallos)
+    total = len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos) + casos_confirmar(fallos) + casos_descargas(fallos) + casos_biblioteca(fallos)
     for f in fallos:
         print("FALLA", f)
     print(f"{total - len(fallos)} bien, {len(fallos)} mal")

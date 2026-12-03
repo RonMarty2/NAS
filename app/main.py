@@ -24,6 +24,10 @@ BASE_DIR = os.path.dirname(__file__)
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
 app = FastAPI(title="NAS Organizer")
+
+# Estado del refresco automático de la biblioteca (ver _maybe_refresh_library).
+_LIB_REFRESH_LOCK = threading.Lock()
+_lib_refresh = {"running": False, "last": 0.0, "message": ""}
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
 TABS = [
@@ -898,6 +902,8 @@ CATALOG_VIEWS = ("series", "peliculas", "sagas", "revisar", "descubrir", "carpet
 
 @app.get("/catalog", response_class=HTMLResponse)
 def catalog_page(request: Request, view: str = "series", q: str = ""):
+    """Catálogo: lo que tienes, por pestañas."""
+    _maybe_refresh_library()
     # Solo se arma la pestaña abierta: las demás no se cargan.
     view = view if view in CATALOG_VIEWS else "series"
     dedup_notice = _dedup_notice()
@@ -951,6 +957,7 @@ def catalog_series_check(tmdb_id: int = Form(0)):
 @app.get("/faltantes", response_class=HTMLResponse)
 def missing_page(request: Request):
     """Lista de compras: todas las películas y episodios que faltan, juntos."""
+    _maybe_refresh_library()
     return templates.TemplateResponse(request, "missing.html", {
         "request": request,
         "tabs": TABS,
@@ -976,6 +983,34 @@ def _duracion(segundos):
     if segundos < 5400:
         return f"{round(segundos / 60)} min"
     return f"{segundos // 3600} h {(segundos % 3600) // 60} min"
+
+
+def _maybe_refresh_library(max_age=900, enrich=10):
+    """Revisa en segundo plano las carpetas ya importadas, como mucho cada 15 min.
+
+    Sin esto, un archivo agregado al NAS después de la última importación no se
+    ve: la app lo daría por faltante aunque el usuario lo tenga.
+    """
+    with _LIB_REFRESH_LOCK:
+        if _lib_refresh["running"] or (time.time() - _lib_refresh["last"] < max_age):
+            return False
+        if os.environ.get("NAS_AUTO_REFRESH") == "0":
+            return False
+        _lib_refresh["running"] = True
+
+    def run():
+        try:
+            result = catalog.refresh_imported_roots(enrich_limit=enrich)
+            _lib_refresh["message"] = result.get("message", "")
+        except Exception as exc:  # noqa: BLE001 - nunca tumbar la web por esto
+            _lib_refresh["message"] = f"No pude revisar la biblioteca: {exc}"
+        finally:
+            _lib_refresh["last"] = time.time()
+            with _LIB_REFRESH_LOCK:
+                _lib_refresh["running"] = False
+
+    threading.Thread(target=run, daemon=True, name="lib-refresh").start()
+    return True
 
 
 def _size_label(size):
