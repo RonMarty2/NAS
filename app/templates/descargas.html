@@ -185,6 +185,39 @@
           card.querySelector("small").textContent = linea;
           lista.appendChild(card);
         });
+        // Videos bajados de una PÁGINA (yt-dlp): Pluto, Tubi, RTVE, sitios con
+        // cuenta. Mismo formato que las directas.
+        (data.videos || []).forEach(function (v) {
+          var tam = function (n) {
+            n = n || 0;
+            if (n >= 1073741824) { return (n / 1073741824).toFixed(1) + " GB"; }
+            if (n >= 1048576) { return (n / 1048576).toFixed(1) + " MB"; }
+            if (n >= 1024) { return (n / 1024).toFixed(0) + " KB"; }
+            return n + " B";
+          };
+          var card = document.createElement("div");
+          card.className = "dl-card";
+          var pct = v.total ? (100 * v.hecho / v.total) : 0;
+          var linea = v.estado === "listo" ? "Terminado" :
+            (v.estado === "error" ? "Error" : (v.estado === "juntando" ? "Juntando video y audio" : pct.toFixed(1) + " %"));
+          linea += " · " + tam(v.hecho) + (v.total ? " de " + tam(v.total) : "");
+          if (v.velocidad) { linea += " · ⬇ " + tam(v.velocidad) + "/s"; }
+          if (v.mensaje) { linea += " · " + v.mensaje; }
+          card.innerHTML = "<h3>🎬 del enlace · <span></span></h3>" +
+            '<div class="dl-bar"><span style="width:' + Math.max(1, Math.min(100, pct)) + '%"></span></div>' +
+            "<small></small>";
+          card.querySelector("h3 span").textContent = v.nombre;
+          card.querySelector("small").textContent = linea;
+          lista.appendChild(card);
+        });
+          if (d.mensaje) { linea += " · " + d.mensaje; }
+          card.innerHTML = "<h3>⬇ directo · <span></span></h3>" +
+            '<div class="dl-bar"><span style="width:' + Math.max(1, Math.min(100, pct)) + '%"></span></div>' +
+            "<small></small>";
+          card.querySelector("h3 span").textContent = d.nombre;
+          card.querySelector("small").textContent = linea;
+          lista.appendChild(card);
+        });
         data.items.forEach(function (t) {
           var card = document.createElement("div");
           card.className = "dl-card";

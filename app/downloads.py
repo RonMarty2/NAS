@@ -901,11 +901,23 @@ def send_link(link, name=""):
         result = (send_qbittorrent(link, nombre) if motor == "qbittorrent"
                   else send_crawljob(link, nombre))
     elif link.startswith(("http://", "https://")):
-        if motor == "qbittorrent":
-            result = send_qbittorrent(link, nombre)
+        # Un archivo directo (.mkv, .zip…) va al motor de turno; una PÁGINA de
+        # video (Pluto, Tubi, RTVE, un sitio con cuenta…) va a yt-dlp, que la
+        # entiende y baja video + audio. Así «pegar enlace» sirve para cualquier
+        # cosa, no solo para lo que acaba en .mp4.
+        es_archivo = bool(re.search(
+            r"\.(?:mkv|mp4|avi|m4v|mov|wmv|ts|zip|rar|7z|srt|ass|ssa|mp3|flac)$", bajo))
+        if es_archivo:
+            if motor == "qbittorrent":
+                result = send_qbittorrent(link, nombre)
+            else:
+                from . import ddl
+                result = ddl.add(link, nombre)
         else:
-            from . import ddl      # descarga directa: no pide JDownloader
-            result = ddl.add(link, nombre)
+            from . import video_dl
+            result = video_dl.add(link, nombre)
+            if not result.get("ok") and motor == "qbittorrent":
+                result = send_qbittorrent(link, nombre)
     elif link.lower().startswith("xt=urn:btih:"):
         result = send_link("magnet:?" + link, nombre)
     else:

@@ -36,5 +36,7 @@ jobs:
         with:
           context: .
           push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
           tags: |
             ghcr.io/ronmarty2/nas-organizer:latest

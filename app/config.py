@@ -111,6 +111,11 @@ DEFAULTS = {
     # --- Más fuentes (Fase C): Prowlarr, si algún día se instala ---
     "prowlarr_url": os.environ.get("NAS_PROWLARR_URL", ""),
     "prowlarr_key": os.environ.get("NAS_PROWLARR_KEY", ""),
+    # --- Bajar de un enlace de página (yt-dlp): Pluto, Tubi, RTVE, sitios con
+    # cuenta (premium)… Las cookies se exportan del navegador y se dejan en el NAS.
+    "ytdlp_cookies": os.environ.get("NAS_YTDLP_COOKIES", ""),
+    "ytdlp_format": os.environ.get("NAS_YTDLP_FORMAT", "bv*+ba/b"),
+    "ytdlp_extra": os.environ.get("NAS_YTDLP_EXTRA", ""),
     # --- Login opcional (Fase D). Vacío = sin contraseña, como hasta ahora ---
     "app_user": "",
     "app_pass": "",

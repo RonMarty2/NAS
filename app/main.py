@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import catalog, comparator, config, dashboard, db, ddl, dota, downloads, duplicates, filemeta, folders, health, identify, jellyfin, organizer, sources, targets, watcher, wishlist
+from . import catalog, comparator, config, dashboard, db, ddl, dota, downloads, duplicates, filemeta, folders, health, identify, jellyfin, organizer, sources, targets, video_dl, watcher, wishlist
 from .metadata import music as music_meta
 from .metadata import tmdb
 
@@ -1248,6 +1248,17 @@ def download_by_link(link: str = Form(""), name: str = Form("")):
     return JSONResponse(downloads.send_link(link, name))
 
 
+@app.get("/version")
+def app_version():
+    """Con qué commit se construyó la imagen que está corriendo.
+
+    Es la forma de garantizar que se reconstruyó con LO ÚLTIMO: el despliegue
+    baja `latest`, y aquí se ve el sello del build (lo pone GitHub Actions).
+    """
+    return {"build": (os.environ.get("NAS_BUILD") or "sin-sello")[:12],
+            "ytdlp": video_dl.disponible()}
+
+
 @app.get("/descargas/fuentes")
 def download_sources(q: str = ""):
     """¿Qué fuentes responden desde el NAS? Con números, no con fe.
@@ -1669,6 +1680,7 @@ def downloads_qb():
     # pregunta cada 5 s y no se hacen tres viajes.
     data["dota"] = dota.state()
     data["directas"] = ddl.status()
+    data["videos"] = video_dl.status()
     for item in data.get("items", []):
         item["size_label"] = _size_label(item.get("size"))
         item["done_label"] = _size_label(item.get("done"))
@@ -1805,6 +1817,8 @@ def settings_page(request: Request, saved: bool = False, msg: str = ""):
     return templates.TemplateResponse(request, "settings.html", {
         "request": request, "tabs": TABS, "active": "settings",
         "cfg": config.as_dict(), "saved": saved, "msg": msg, "page": "settings",
+        "build": os.environ.get("NAS_BUILD") or "",
+        "ytdlp": video_dl.disponible(),
         "tab_counts": db.pending_counts(),
         **_base_context(),
         "dedup_notice": dedup_notice,
@@ -1836,6 +1850,8 @@ def settings_save(
     descarga_dota: str = Form(""),
     prowlarr_url: str = Form(""), prowlarr_key: str = Form(""),
     app_user: str = Form(""), app_pass: str = Form(""),
+    ytdlp_cookies: str = Form(""), ytdlp_format: str = Form("bv*+ba/b"),
+    ytdlp_extra: str = Form(""),
 ):
     for key, val in {
         "downloads_dir": downloads_dir, "library_roots": library_roots,
@@ -1859,6 +1875,8 @@ def settings_save(
         "descarga_dota": "true" if descarga_dota else "false",
         "prowlarr_url": prowlarr_url, "prowlarr_key": prowlarr_key,
         "app_user": app_user, "app_pass": app_pass,
+        "ytdlp_cookies": ytdlp_cookies, "ytdlp_format": ytdlp_format,
+        "ytdlp_extra": ytdlp_extra,
     }.items():
         config.set(key, val.strip())
     # Al guardar (p.ej. tras poner la API key) reintentamos identificar lo pendiente.

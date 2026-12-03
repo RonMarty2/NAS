@@ -81,6 +81,18 @@
       <label class="fuente"><input type="checkbox" name="descarga_dota" value="true"
         {{ 'checked' if cfg['descarga_dota'] not in ('0', 'false', 'no', 'off') else '' }}>
         Dota 2 primero: pausar los torrents mientras juegas (60 s de gracia al cerrar)</label>
+      <label>Bajar de un enlace de página (yt-dlp) — cookies para los sitios con cuenta
+        <input type="text" name="ytdlp_cookies" value="{{ cfg['ytdlp_cookies'] }}"
+               placeholder="/volume1/docker/nas-organizer/cookies.txt">
+        <input type="text" name="ytdlp_format" value="{{ cfg['ytdlp_format'] }}"
+               placeholder="bv*+ba/b">
+        <input type="text" name="ytdlp_extra" value="{{ cfg['ytdlp_extra'] }}"
+               placeholder="--arg extra …"></label>
+      <p class="meta">Las cookies se exportan del navegador con una extensión (formato
+        Netscape, «cookies.txt») y se dejan en el NAS; con eso bajan también los sitios
+        que piden cuenta. Si el enlace es una página (Pluto, Tubi, RTVE, archive.org), la
+        app la baja con yt-dlp; si es un archivo, lo baja directo.
+        Versión de la app: <strong>{{ build or 'sin sello' }}</strong></p>
       <label>Prowlarr (opcional) — dirección y API key; si está, suma sus indexadores
         <input type="text" name="prowlarr_url" value="{{ cfg['prowlarr_url'] }}"
                placeholder="http://192.168.100.178:9696">

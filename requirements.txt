@@ -7,3 +7,6 @@ beautifulsoup4==4.12.3
 requests==2.32.3
 mutagen==1.47.0
 watchdog==6.0.0
+# Descargador de enlaces de página (Pluto, Tubi, RTVE, Vimeo, sitios adultos,
+# etc.). No es un buscador: baja lo que se le da, con cookies si hace falta.
+yt-dlp>=2024.12.13
