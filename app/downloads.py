@@ -205,7 +205,8 @@ def send_crawljob(link, name, folder_watch=None, notes=""):
     """Deja un `.crawljob` para que JDownloader lo recoja solo."""
     target = (folder_watch or crawljob_dir()).strip()
     if not target:
-        return {"ok": False, "mensaje": "Falta la carpeta que vigila JDownloader (Ajustes)."}
+        return {"ok": False, "mensaje": "No encontré la carpeta donde JDownloader recibe enlaces. "
+                                         "Se puede poner a mano en Ajustes → Descargas."}
     if not os.path.isdir(target):
         return {"ok": False, "mensaje": f"No existe la carpeta de JDownloader: {target}"}
     lines = [
@@ -284,7 +285,17 @@ def send(option, kind="series", tmdb_id=None, season=None, episode=None, link=No
     if motor == "qbittorrent":
         result = send_qbittorrent(option["link"], name)
     else:
-        result = send_crawljob(option["link"], name, notes=notes)
+        target = crawljob_dir()
+        if not target:
+            # Nadie configuró nada: se busca la carpeta de JDownloader y se recuerda.
+            encontradas = find_folderwatch()
+            if encontradas:
+                target = encontradas[0]
+                try:
+                    config.set("jd_folderwatch", target)
+                except Exception:  # noqa: BLE001 - si no se puede guardar, igual se usa
+                    pass
+        result = send_crawljob(option["link"], name, folder_watch=target, notes=notes)
     try:
         db.add_download(kind=kind, tmdb_id=tmdb_id, title=option.get("title"), season=season,
                         episode=episode, release=option.get("title"), quality=option.get("quality"),
