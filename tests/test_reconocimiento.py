@@ -200,6 +200,24 @@ def casos_confirmar(fallos):
     return len(nombres)
 
 
+# Trozo real de la ficha de una opción (el sitio escribe atributos sin comillas).
+FICHA_ELITE = """
+<meta property=og:image content="/wp-content/uploads/portadas/1531070721-nuestro-sitio.jpg"/>
+<div class=secc-ppal>
+<h4>Información técnica</h4>
+<p class=descrip>
+<span><b>Fecha:</b> 04-04-2017</span><br>
+<span><b>Tamaño:</b> 891.25 MBs</span><br>
+<span><b>Genero:</b> <a href="https://www.elitetorrent.com/genero/drama-5/" rel="category tag">Drama</a>, <a href="https://www.elitetorrent.com/genero/familia-6/">Familia</a></span><br>
+<span><b>Idioma:</b> VOSE</span><br>
+<span><b>Calidad:</b> 1080p</span><br>
+</p>
+<h4>Detalles</h4>
+<p class=descrip> Todas las familias tienen secretos, pero en la familia Green están
+enterrados muy profundamente. </p>
+</div>
+"""
+
 RESULTADO_ELITE = """
 <ul class="miniboxs miniboxs-ficha">
 <li>
@@ -260,6 +278,26 @@ def casos_descargas(fallos):
            and leido[0]["season"] == 12 and leido[0]["episode"] == 24
            and 290000000 < leido[0]["size"] < 320000000,
            f"(e) lectura del sitio: {leido}")
+
+    # (g) Porno/hentai: cualquier idioma vale, subtitulado primero; no se descarta nada.
+    revisa(downloads.is_adult("Hentai XYZ 1080p") and downloads.is_adult("Porno casero")
+           and not downloads.is_adult("Aladdin (2019)"), "(g) reconocer porno/hentai")
+    revisa(downloads.is_adult("Algo XXX 2020") and downloads.is_adult("Sueños eróticos"),
+           "(g) reconocer porno/hentai sin tildes")
+    revisa(downloads.audio_hint(True) == "subtitulado primero"
+           and downloads.audio_hint() == "latino primero", "(g) aviso de idioma")
+    adulto = [o["audio"] for o in downloads.order(opciones, adult=True)]
+    revisa(adulto[0] == "vose" and len(adulto) == len(opciones),
+           f"(g) orden en porno/hentai: {adulto}")
+
+    # (h) La ficha de la opción: carátula, año, género y sinopsis (sin red).
+    ficha = sources.parse_details(FICHA_ELITE)
+    revisa(ficha["poster"].endswith("/portadas/1531070721-nuestro-sitio.jpg"),
+           f"(h) carátula: {ficha['poster']}")
+    revisa(ficha["year"] == 2017 and ficha["genres"] == "Drama, Familia",
+           f"(h) año/género: {ficha['year']} {ficha['genres']}")
+    revisa(ficha["synopsis"].startswith("Todas las familias tienen secretos"),
+           f"(h) sinopsis: {ficha['synopsis'][:40]}")
 
     # (f) El enlace del acortador (base64 x4 + rot13) vuelve a ser la ruta del .torrent.
     import base64 as _b64

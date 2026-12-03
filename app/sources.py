@@ -18,6 +18,7 @@ siempre puede pegar un enlace a mano.
 import base64
 import codecs
 import re
+import threading
 
 import requests
 from bs4 import BeautifulSoup
@@ -174,6 +175,89 @@ def resolve(option):
             return path if path.startswith("http") else _ELITE + path
     magnet = re.search(r"magnet:\?[^\"'<>\s]+", r.text)
     return magnet.group(0) if magnet else ""
+
+
+_DETAILS = {}            # página -> ficha (evita pedir dos veces la misma)
+_DETAILS_MAX = 500
+_DETAILS_LOCK = threading.Lock()
+
+
+def _abs(url):
+    """El sitio da rutas a medias ('/wp-content/...'): se completan."""
+    url = (url or "").strip()
+    if not url:
+        return ""
+    if url.startswith("//"):
+        return "https:" + url
+    if url.startswith("/"):
+        return _ELITE + url
+    return url
+
+
+def parse_details(html_text):
+    """Carátula, sinopsis y datos de la ficha de una opción (sin red).
+
+    La ficha del sitio trae: meta og:image (la portada), <h4>Detalles</h4> con el
+    argumento, y «Información técnica» (fecha, tamaño, género, idioma, subtítulo,
+    formato, calidad). Con eso se sabe cuál opción es cuál antes de bajar.
+    """
+    soup = BeautifulSoup(html_text, "html.parser")
+    out = {"poster": "", "synopsis": "", "genres": "", "year": None,
+           "language": "", "subtitles": "", "quality": ""}
+
+    meta = soup.find("meta", attrs={"property": "og:image"}) or soup.find("meta", attrs={"name": "twitter:image"})
+    if meta and meta.get("content"):
+        out["poster"] = _abs(meta.get("content"))
+    if not out["poster"]:
+        img = soup.select_one("img[data-src*='/portadas/'], img[src*='/portadas/']")
+        if img:
+            out["poster"] = _abs(img.get("data-src") or img.get("src"))
+
+    for span in soup.select("p.descrip span"):
+        text = span.get_text(" ", strip=True)
+        if ":" not in text:
+            continue
+        key, value = text.split(":", 1)
+        key, value = key.strip().lower(), value.strip()
+        if key.startswith("fecha"):
+            year = re.search(r"(19|20)[0-9]{2}", value)
+            out["year"] = int(year.group(0)) if year else None
+        elif key.startswith("genero") or key.startswith("género"):
+            out["genres"] = re.sub(r"\s*,\s*", ", ", value).strip(" ,")
+        elif key.startswith("idioma"):
+            out["language"] = value
+        elif key.startswith("subtitulo") or key.startswith("subtítulo"):
+            out["subtitles"] = value
+        elif key.startswith("calidad"):
+            out["quality"] = value
+
+    head = soup.find("h4", string=re.compile(r"detalles", re.I))
+    if head:
+        para = head.find_next("p")
+        if para:
+            out["synopsis"] = " ".join(para.get_text(" ", strip=True).split())
+    return out
+
+
+def details(page, timeout=TIMEOUT):
+    """Ficha de una opción (carátula y sinopsis). Cacheada; si falla, {}."""
+    page = (page or "").strip()
+    if not page.startswith("http"):
+        return {}
+    cached = _DETAILS.get(page)
+    if cached is not None:
+        return cached
+    try:
+        r = _session().get(page, timeout=timeout)
+        r.raise_for_status()
+    except requests.RequestException:
+        return {}
+    data = parse_details(r.text)
+    with _DETAILS_LOCK:
+        if len(_DETAILS) >= _DETAILS_MAX:
+            _DETAILS.clear()
+        _DETAILS[page] = data
+    return data
 
 
 def search(query, source="elitetorrent"):

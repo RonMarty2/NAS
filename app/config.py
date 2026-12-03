@@ -76,6 +76,9 @@ DEFAULTS = {
     "qb_user":          os.environ.get("NAS_QB_USER", ""),
     "qb_pass":          os.environ.get("NAS_QB_PASS", ""),
     "descarga_calidad": "1080P",  # preferida al ordenar las opciones
+    # Porno/hentai: por estas palabras se reconoce y se ofrecen otros idiomas
+    # (subtitulado primero, el resto después). Se edita en Ajustes.
+    "descarga_adulto": "hentai, xxx, porno, pornografico, adulto, erotico, +18, 18+",
 }
 
 

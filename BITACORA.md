@@ -475,3 +475,31 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
 4. **Lote**: «bajar los N que faltan» de una serie entera (hoy es capitulo por capitulo).
 5. Revisar el motor **carpeta** (JDownloader/.crawljob) en el NAS: no se probo; quedo qBittorrent.
 6. Aviso al terminar una descarga (ntfy/Discord/Telegram) y contador en la pestana Descargas.
+
+### Sesion 2026-12-03: el panel se ve entero y las opciones se reconocen
+- **Bug (foto del telefono):** en Faltantes/Catalogo el panel de descargas quedaba cortado y el
+  boton **Bajar** no se veia. Causa medida con Chrome: la tarjeta (`.lib-card`) mide **114 px**
+  en el telefono, tiene `overflow:hidden` y `content-visibility:auto` (que ademas ancla a la
+  tarjeta cualquier `position:fixed` de adentro). Arreglo: al abrirse, el panel **se muda al
+  `body`** y se muestra como ventana centrada con fondo oscuro, titulo (nombre de la serie o
+  pelicula) y ✕; se cierra con Esc o tocando afuera. Vale para todas las tarjetas a la vez
+  (catalogo, faltantes, deseos, ficha de serie). Ojo: no usar la clase `modal` a secas
+  (`style.css` ya la define con `display:flex`); la del panel es **`dl-modal`**.
+- **Bug:** en **Buscar** salian 5-6 resultados iguales sin forma de saber cual era. Ahora cada
+  opcion trae **caratula, año, genero y sinopsis**, leidos de la ficha del sitio
+  (`sources.parse_details` / `sources.details`, con cache en memoria y 6 hilos en paralelo).
+  La fila de opcion es una sola (`window.dlOptionRow`) y la usan tanto el panel como la
+  pestana Buscar.
+- **Regla nueva de Ronald (porno/hentai):** esas si llevan **cualquier idioma**, con
+  **subtitulado primero** y si no hay, lo que haya (nada se descarta). `downloads.is_adult()`
+  lo reconoce por las palabras de Ajustes (por defecto: hentai, xxx, porno, adulto, erotico,
+  +18, 18+) o por el genero de la ficha; y para cualquier titulo hay un boton
+  **«Cualquier idioma»** (panel) y una casilla en Buscar. El resto sigue igual: latino primero.
+- **qBittorrent:** `torrents/add` responde **200 con «Fails.»**; antes se daba por enviado.
+  Ahora se mira el texto. Y **Descargas** ya no dice «No hay descargas en curso» cuando el
+  motor no responde: lo avisa y manda a Ajustes.
+- `tests/test_reconocimiento.py`: **84 bien, 0 mal** (casos nuevos: porno/hentai y ficha).
+- **Pendiente:** actualizar el NAS (Detener → Limpiar → borrar imagen → Construir) y probar en
+  el telefono. **qBittorrent esta caido** (`192.168.100.216:8085` no responde): la descarga
+  «Nuestro Sitio» quedo como «enviado» y nunca empezo; hay que levantar el contenedor en
+  Container Manager y volver a mandarla.

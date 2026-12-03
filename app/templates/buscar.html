@@ -10,10 +10,17 @@
       </div>
     </section>
 
+    <style>
+      .busca-todos { display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem;
+        opacity: 0.85; white-space: nowrap; }
+    </style>
     <div class="dl-box" id="buscaBox" data-kind="any" data-title="">
       <form class="search-bar" id="buscaForm" onsubmit="return false;">
         <input type="text" id="buscaTexto" placeholder="Ej.: Aladdin 1996, Naruto 1x05, Dragon Ball…" autofocus>
         <button class="btn btn-primary" type="button" id="buscaBtn">🔍 Buscar</button>
+        <label class="busca-todos" title="Para porno/hentai o cuando no hay latino">
+          <input type="checkbox" id="buscaTodos"> Cualquier idioma
+        </label>
       </form>
       <div class="dl-panel" id="buscaPanel">
         <div class="dl-status">Escribe algo y toca Buscar.</div>
@@ -29,28 +36,13 @@
       var panel = document.getElementById("buscaPanel");
       var input = document.getElementById("buscaTexto");
       var button = document.getElementById("buscaBtn");
-      var AUDIO = { latino: "Latino", castellano: "Castellano", vose: "Subtitulado" };
+      // El panel de esta pestaña manda a la misma caja que lo contiene.
+      panel.__box = box;
 
       function status(text, cls) {
         panel.innerHTML = '<div class="dl-status ' + (cls || "") + '">' + text + "</div>";
       }
 
-      function row(o) {
-        var audio = o.audio ? '<span class="dl-tag ' + o.audio + '">' + (AUDIO[o.audio] || o.audio) + "</span>" : "";
-        var quality = o.quality ? '<span class="dl-tag">' + o.quality + "</span>" : "";
-        var size = o.size_label ? o.size_label + " · " : "";
-        var div = document.createElement("div");
-        div.className = "dl-opt";
-        div.innerHTML = '<div class="dl-opt-main"><strong></strong><small>' + audio + quality + size +
-                        "EliteTorrent</small></div>" +
-                        '<button type="button" class="btn btn-primary dl-go">Bajar</button>';
-        div.querySelector("strong").textContent = o.title;
-        var go = div.querySelector(".dl-go");
-        go.dataset.page = o.page; go.dataset.title = o.title;
-        go.dataset.quality = o.quality || ""; go.dataset.audio = o.audio || "";
-        go.dataset.size = o.size || 0;
-        return div;
-      }
 
       function buscar() {
         var texto = (input.value || "").trim();
@@ -58,7 +50,9 @@
         box.dataset.title = texto;
         button.disabled = true;
         status("Buscando “" + texto + "”… (unos segundos)");
-        var body = new URLSearchParams({ kind: "any", title: texto });
+        var todos = document.getElementById("buscaTodos");
+        var body = new URLSearchParams({ kind: "any", title: texto,
+                                         todos: (todos && todos.checked) ? 1 : 0 });
         fetch("/descargas/buscar", { method: "POST", body: body })
           .then(function (r) { return r.json(); })
           .then(function (data) {
@@ -70,9 +64,10 @@
             }
             var head = document.createElement("div");
             head.className = "dl-status";
-            head.textContent = data.options.length + " opciones (latino primero). Elige una:";
+            head.textContent = data.options.length + " opciones (" +
+              (data.audio_hint || "latino primero") + "). Elige una:";
             panel.appendChild(head);
-            data.options.forEach(function (o) { panel.appendChild(row(o)); });
+            data.options.forEach(function (o) { panel.appendChild(window.dlOptionRow(o)); });
           })
           .catch(function () { button.disabled = false; status("Falló la búsqueda.", "dl-err"); });
       }

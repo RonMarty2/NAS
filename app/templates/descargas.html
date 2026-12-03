@@ -69,7 +69,12 @@
 
       function render(data) {
         if (!data.ok) {
-          aviso.textContent = data.mensaje || "No pude leer qBittorrent.";
+          // Si el motor no responde, no se dice «no hay descargas»: se avisa.
+          lista.innerHTML = "";
+          if (vacio) { vacio.hidden = true; }
+          aviso.innerHTML = "<strong>" + (data.mensaje || "No pude leer qBittorrent.") +
+            "</strong><br><small>Mientras no responda, lo que mandes a descargar no va a empezar. " +
+            "Revisa Ajustes → Descargas o abre qBittorrent en el NAS.</small>";
           aviso.className = "target-warning";
           return;
         }

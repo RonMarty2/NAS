@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List
 from urllib.parse import quote
 
@@ -16,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import catalog, comparator, config, dashboard, db, downloads, duplicates, filemeta, folders, health, identify, jellyfin, organizer, targets, watcher, wishlist
+from . import catalog, comparator, config, dashboard, db, downloads, duplicates, filemeta, folders, health, identify, jellyfin, organizer, sources, targets, watcher, wishlist
 from .metadata import music as music_meta
 from .metadata import tmdb
 
@@ -1034,10 +1035,35 @@ def download_episodes(tmdb_id: int = 0):
     return JSONResponse({"episodes": downloads.missing_episodes(tmdb_id)})
 
 
+def _option_details(options, workers=6, wait=12):
+    """Ficha (carátula/sinopsis) de cada opción, en paralelo y sin bloquearse.
+
+    Si una página tarda o falla, esa opción queda sin ficha y las demás se pintan.
+    """
+    fichas = [{} for _ in options]
+    if not options:
+        return fichas
+    pool = ThreadPoolExecutor(max_workers=min(workers, len(options)))
+    try:
+        futures = {pool.submit(sources.details, o.get("page") or ""): i
+                   for i, o in enumerate(options)}
+        for future in as_completed(futures, timeout=wait):
+            i = futures[future]
+            try:
+                fichas[i] = future.result() or {}
+            except Exception:  # noqa: BLE001 - una ficha rota no rompe la página
+                fichas[i] = {}
+    except Exception:  # noqa: BLE001 - se quedó sin tiempo: se usa lo que haya
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return fichas
+
+
 @app.post("/descargas/buscar")
 def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int = Form(0),
                     q: str = Form(""), title: str = Form(""), year: int = Form(0),
-                    kind: str = Form("series")):
+                    kind: str = Form("series"), todos: int = Form(0)):
     """Busca opciones para un capítulo (o una película) y las devuelve ordenadas."""
     if kind in ("movie", "any"):
         if kind == "any":
@@ -1046,13 +1072,30 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
             found = downloads.search_movie(title, year or None, extra=q.strip(), kinds=("movie",))
     else:
         found = downloads.search_episode(tmdb_id, season, episode, extra=q.strip())
+    top = found["options"][:12]
+    # La ficha de cada opción (carátula, sinopsis, año, género): sin eso no se sabe
+    # cuál es cuál. Son unas pocas páginas; se piden a la vez y quedan cacheadas.
+    fichas = _option_details(top)
     options = []
-    for option in found["options"][:12]:
+    for option, ficha in zip(top, fichas):
         item = dict(option)
         item["audio_label"] = downloads.AUDIO_LABEL.get(option.get("audio") or "", "")
         item["size_label"] = _size_label(option.get("size"))
+        for key in ("poster", "synopsis", "genres", "year", "subtitles"):
+            if ficha.get(key):
+                item[key] = ficha[key]
+        item["adulto"] = downloads.is_adult(option.get("title"), ficha.get("genres"))
         options.append(item)
-    return JSONResponse({"options": options, "queries": found["queries"], "titles": found["titles"]})
+    # Porno/hentai: por las palabras del título, el género de la ficha, o porque el
+    # usuario pulsó «Cualquier idioma». Se reordena estable: subtitulado primero y
+    # lo demás en el orden que ya traía (nada se descarta).
+    adult = bool(todos) or bool(found.get("adulto")) or (
+        bool(options) and sum(1 for o in options if o.get("adulto")) * 2 >= len(options))
+    if adult:
+        options.sort(key=lambda o: downloads.ADULT_AUDIO_RANK.get(o.get("audio") or "", 3))
+    return JSONResponse({"options": options, "queries": found["queries"], "titles": found["titles"],
+                         "adulto": adult, "audio_hint": downloads.audio_hint(adult),
+                         "todos": bool(todos)})
 
 
 @app.post("/descargas/enviar")
@@ -1628,7 +1671,7 @@ def settings_save(
     telegram_chat_id: str = Form(""),
     descarga_motor: str = Form("carpeta"), jd_folderwatch: str = Form(""),
     qb_url: str = Form(""), qb_user: str = Form(""), qb_pass: str = Form(""),
-    descarga_calidad: str = Form("1080P"),
+    descarga_calidad: str = Form("1080P"), descarga_adulto: str = Form(""),
 ):
     for key, val in {
         "downloads_dir": downloads_dir, "library_roots": library_roots,
@@ -1643,7 +1686,7 @@ def settings_save(
         "telegram_chat_id": telegram_chat_id,
         "descarga_motor": descarga_motor, "jd_folderwatch": jd_folderwatch,
         "qb_url": qb_url, "qb_user": qb_user, "qb_pass": qb_pass,
-        "descarga_calidad": descarga_calidad,
+        "descarga_calidad": descarga_calidad, "descarga_adulto": descarga_adulto,
     }.items():
         config.set(key, val.strip())
     # Al guardar (p.ej. tras poner la API key) reintentamos identificar lo pendiente.

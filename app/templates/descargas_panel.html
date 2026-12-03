@@ -1,6 +1,23 @@
   <style>
     .dl-box { margin-top: 8px; }
     .dl-panel { margin-top: 10px; padding: 12px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); text-align: left; }
+    .dl-panel[hidden] { display: none; }
+    /* Dentro de una tarjeta el panel se recortaba (la tarjeta mide 114 px en el
+       teléfono y tiene overflow/contain). Abierto, el panel se muda al body y se
+       muestra como ventana centrada: se ve entero en cualquier pantalla. */
+    .dl-panel.dl-modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      display: block;
+      z-index: 90; width: min(620px, 94vw); max-height: 88vh; overflow-y: auto; margin: 0;
+      background: #171717; border: 1px solid rgba(255,255,255,0.18); border-radius: 14px;
+      box-shadow: 0 24px 70px rgba(0,0,0,0.7); padding: 12px 14px 16px; }
+    .dl-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.66); z-index: 89; }
+    .dl-backdrop[hidden] { display: none; }
+    body.dl-open { overflow: hidden; }
+    .dl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    .dl-head h4 { margin: 0; font-size: 0.98rem; overflow-wrap: anywhere; }
+    .dl-close { border: 0; background: rgba(255,255,255,0.10); color: inherit; width: 32px; height: 32px;
+      flex: none; border-radius: 999px; font-size: 1rem; cursor: pointer; }
+    .dl-close:hover { background: #e50914; color: #fff; }
     .dl-status { font-size: 0.86rem; opacity: 0.85; margin-bottom: 8px; }
     .dl-season { margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .dl-season strong { min-width: 42px; font-size: 0.84rem; opacity: 0.85; }
@@ -8,11 +25,19 @@
              border-radius: 8px; padding: 6px 11px; font-weight: 700; cursor: pointer; }
     .dl-ep:hover { background: rgba(229,9,20,0.28); border-color: #e50914; }
     .dl-ep.on { background: #e50914; border-color: #e50914; color: #fff; }
-    .dl-opt { display: flex; gap: 10px; align-items: center; justify-content: space-between;
+    .dl-opt { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between;
               padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); margin-bottom: 6px; }
-    .dl-opt-main { min-width: 0; }
+    .dl-opt-main { min-width: 0; flex: 1; }
     .dl-opt-main strong { display: block; font-size: 0.9rem; }
     .dl-opt-main small { opacity: 0.8; }
+    .dl-opt-thumb { width: 58px; aspect-ratio: 2 / 3; flex: none; border-radius: 8px; overflow: hidden;
+      background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center;
+      color: #8a8a8a; font-size: 0.68rem; text-align: center; line-height: 1.1; }
+    .dl-opt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .dl-opt-syn { margin: 4px 0 0; font-size: 0.78rem; opacity: 0.82; line-height: 1.35;
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .dl-opt-facts { display: block; font-size: 0.74rem; opacity: 0.72; margin-top: 3px; }
+    .dl-go { flex: none; }
     .dl-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 0.72rem;
               font-weight: 800; margin-right: 4px; background: rgba(255,255,255,0.10); }
     .dl-tag.latino { background: rgba(63,185,80,0.22); color: #7fdc96; }
@@ -38,46 +63,109 @@
     }
 
     function panelOf(node) {
-      var target = node.dataset.dlTarget;
+      var target = node.dataset && node.dataset.dlTarget;
       if (target) {
         var host = document.querySelector(target);
-        if (host) { return host.querySelector(".dl-panel"); }
+        if (host) {
+          if (host.classList.contains("dl-panel")) { return host; }
+          var inner = host.querySelector(".dl-panel");
+          if (inner) { return inner; }
+        }
       }
-      return node.closest(".dl-box").querySelector(".dl-panel");
+      var box = node.closest && node.closest(".dl-box");
+      if (box) { return box.querySelector(".dl-panel"); }
+      var panel = node.closest && node.closest(".dl-panel");
+      return panel || null;
     }
 
-    function hostOf(node) {
-      if (node.dataset.dlTarget) {
-        var host = document.querySelector(node.dataset.dlTarget);
-        if (host) { return host; }
-      }
-      return node.closest(".dl-box");
+    // La caja a la que pertenece el botón, aunque el panel ya viva en el body.
+    function boxOf(node) {
+      var box = node.closest && node.closest(".dl-box");
+      if (box) { return box; }
+      var panel = panelOf(node);
+      return (panel && panel.__box) || null;
+    }
+
+    function clearPanel(panel) {
+      Array.prototype.slice.call(panel.children).forEach(function (n) {
+        if (!n.classList.contains("dl-head")) { n.remove(); }
+      });
     }
 
     function status(panel, text, cls) {
       var box = panel.querySelector(".dl-status");
-      if (!box) { box = document.createElement("div"); box.className = "dl-status"; panel.insertBefore(box, panel.firstChild); }
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "dl-status";
+        var head = panel.querySelector(".dl-head");
+        if (head && head.nextSibling) { panel.insertBefore(box, head.nextSibling); }
+        else if (head) { panel.appendChild(box); }
+        else { panel.insertBefore(box, panel.firstChild); }
+      }
       box.className = "dl-status" + (cls ? " " + cls : "");
       box.textContent = text;
     }
 
+    // El panel sale de la tarjeta: ahí quedaba recortado (114 px de ancho en el
+    // teléfono) y con `content-visibility:auto` hasta un position:fixed se ancla
+    // a la tarjeta. Mudarlo al body lo deja libre y centrado.
+    function attach(panel, box) {
+      panel.__box = box;
+      if (panel.dataset.moved === "1") { return; }
+      panel.dataset.moved = "1";
+      panel.classList.add("dl-modal");
+      var back = document.createElement("div");
+      back.className = "dl-backdrop";
+      back.hidden = true;
+      back.addEventListener("click", function () { closePanel(panel); });
+      document.body.appendChild(back);
+      document.body.appendChild(panel);
+      panel.__backdrop = back;
+      var head = document.createElement("div");
+      head.className = "dl-head";
+      var title = document.createElement("h4");
+      title.textContent = (box && box.dataset.title) || "Descargar";
+      var close = document.createElement("button");
+      close.type = "button";
+      close.className = "dl-close";
+      close.textContent = "✕";
+      close.setAttribute("aria-label", "Cerrar");
+      close.addEventListener("click", function () { closePanel(panel); });
+      head.appendChild(title);
+      head.appendChild(close);
+      panel.insertBefore(head, panel.firstChild);
+    }
+
+    function openPanel(panel, box) {
+      if (!panel) { return; }
+      attach(panel, box);
+      panel.hidden = false;
+      if (panel.__backdrop) { panel.__backdrop.hidden = false; }
+      document.body.classList.add("dl-open");
+    }
+
+    function closePanel(panel) {
+      if (!panel) { return; }
+      panel.hidden = true;
+      if (panel.__backdrop) { panel.__backdrop.hidden = true; }
+      document.body.classList.remove("dl-open");
+    }
+
     function openEpisode(btn) {
       var panel = panelOf(btn);
-      var box = hostOf(btn);
-      panel.hidden = false;
+      var box = boxOf(btn);
+      openPanel(panel, box);
       panel.dataset.loaded = "1";
       panel.dataset.season = btn.dataset.season;
       panel.dataset.episode = btn.dataset.episode;
       runSearch(panel, box, "");
-      if (panel.scrollIntoView) { panel.scrollIntoView({ block: "center", behavior: "smooth" }); }
     }
 
     function openBox(btn) {
       var panel = panelOf(btn);
-      var box = btn.closest(".dl-box");
-      if (!panel.hidden) { panel.hidden = true; return; }
-      panel.hidden = false;
-      if (panel.scrollIntoView) { panel.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+      var box = btn.closest(".dl-box") || boxOf(btn);
+      if (panel && !panel.hidden) { closePanel(panel); return; }
+      openPanel(panel, box);
       if (panel.dataset.loaded) { return; }
       panel.dataset.loaded = "1";
       if ((box.dataset.kind || "series") === "series") {
@@ -91,7 +179,7 @@
       fetch("/descargas/episodios?tmdb_id=" + box.dataset.tmdb)
         .then(function (r) { return r.json(); })
         .then(function (data) {
-          panel.innerHTML = "";
+          clearPanel(panel);
           if (!data.episodes || !data.episodes.length) {
             status(panel, "No hay capítulos sueltos que falten (o falta revisar la serie).");
             return;
@@ -118,16 +206,19 @@
 
     function search(chip) {
       var panel = panelOf(chip);
-      var box = chip.closest(".dl-box");
+      var box = boxOf(chip);
       panel.querySelectorAll(".dl-ep").forEach(function (b) { b.classList.toggle("on", b === chip); });
       panel.dataset.season = chip.dataset.season;
       panel.dataset.episode = chip.dataset.episode;
       runSearch(panel, box, "");
     }
 
-    function runSearch(panel, box, extra) {
+    function runSearch(panel, box, extra, todos) {
       var kind = box.dataset.kind || "series";
-      var data = { tmdb_id: box.dataset.tmdb || 0, kind: kind, q: extra || "" };
+      if (typeof todos === "undefined") { todos = panel.dataset.todos === "1"; }
+      panel.dataset.todos = todos ? "1" : "0";
+      var data = { tmdb_id: box.dataset.tmdb || 0, kind: kind, q: extra || "",
+                   todos: todos ? 1 : 0 };
       var where = "";
       if (kind === "movie" || kind === "any") {
         data.title = box.dataset.title || "";
@@ -142,54 +233,107 @@
       old.forEach(function (n) { n.remove(); });
       status(panel, "Buscando" + where + "… (unos segundos)");
       post("/descargas/buscar", data).then(function (found) {
+        var hint = found.audio_hint || "latino primero";
         status(panel, found.options.length
-          ? "Estas son las opciones (latino primero). Elige una:"
+          ? "Estas son las opciones (" + hint + "). Elige una:"
           : "No encontré nada. Prueba escribiendo el nombre como lo usa el sitio:");
         var list = document.createElement("div");
         list.className = "dl-results";
         found.options.forEach(function (o) { list.appendChild(optionRow(o)); });
         panel.appendChild(list);
+        if (found.options.length) { panel.appendChild(languageSwitch(todos)); }
         panel.appendChild(searchBar(found.titles && found.titles[0] ? found.titles[0] : ""));
       }).catch(function () { status(panel, "Falló la búsqueda.", "dl-err"); });
     }
 
+    // Una opción: carátula, título, idioma/calidad/peso y sinopsis, para saber cuál es.
     function optionRow(o) {
       var row = document.createElement("div");
       row.className = "dl-opt";
+      var thumb = document.createElement("div");
+      thumb.className = "dl-opt-thumb";
+      if (o.poster) {
+        var img = document.createElement("img");
+        img.src = o.poster; img.alt = ""; img.loading = "lazy";
+        img.addEventListener("error", function () { thumb.textContent = "Sin imagen"; });
+        thumb.appendChild(img);
+      } else {
+        thumb.textContent = "Sin imagen";
+      }
       var audio = o.audio ? '<span class="dl-tag ' + o.audio + '">' + (AUDIO[o.audio] || o.audio) + "</span>" : "";
       var quality = o.quality ? '<span class="dl-tag">' + o.quality + "</span>" : "";
       var size = o.size_label ? o.size_label + " · " : "";
       var main = document.createElement("div");
       main.className = "dl-opt-main";
-      main.innerHTML = "<strong>" + o.title + "</strong><small>" + audio + quality + size + "EliteTorrent</small>";
+      main.innerHTML = "<strong></strong><small>" + audio + quality + size + "EliteTorrent</small>";
+      main.querySelector("strong").textContent = o.title || "";
+      var facts = [o.year, o.genres].filter(Boolean).join(" · ");
+      if (facts) {
+        var f = document.createElement("span");
+        f.className = "dl-opt-facts";
+        f.textContent = facts;
+        main.appendChild(f);
+      }
+      if (o.synopsis) {
+        var syn = document.createElement("p");
+        syn.className = "dl-opt-syn";
+        syn.textContent = o.synopsis;
+        main.appendChild(syn);
+      }
       var go = document.createElement("button");
       go.type = "button"; go.className = "btn btn-primary dl-go";
       go.textContent = "Bajar";
       go.dataset.page = o.page; go.dataset.title = o.title;
       go.dataset.quality = o.quality || ""; go.dataset.audio = o.audio || "";
       go.dataset.size = o.size || 0;
-      row.appendChild(main); row.appendChild(go);
+      row.appendChild(thumb); row.appendChild(main); row.appendChild(go);
       return row;
+    }
+    // La pestaña Buscar usa la misma fila (una sola forma de pintar opciones).
+    window.dlOptionRow = optionRow;
+
+    // Cualquier película puede verse así: subtitulado primero, cualquier idioma.
+    function languageSwitch(todos) {
+      var bar = document.createElement("div");
+      bar.className = "dl-searchy dl-lang";
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-secondary dl-todos";
+      b.dataset.todos = todos ? "0" : "1";
+      b.textContent = todos
+        ? "↩️ Volver a latino primero"
+        : "🌐 Cualquier idioma (subtitulado primero)";
+      bar.appendChild(b);
+      return bar;
     }
 
     function searchBar(title) {
       var bar = document.createElement("div");
       bar.className = "dl-searchy";
-      bar.innerHTML = '<input type="text" placeholder="Buscar como…" value="' + (title || "") + '">' +
+      bar.innerHTML = '<input type="text" placeholder="Buscar como…" value="">' +
                       '<button type="button" class="btn btn-secondary dl-again">Buscar</button>';
+      bar.querySelector("input").value = title || "";
       return bar;
     }
 
     function again(btn) {
       var panel = panelOf(btn);
-      var box = btn.closest(".dl-box");
+      var box = boxOf(btn);
       var input = panel.querySelector(".dl-searchy input");
       runSearch(panel, box, (input && input.value) || "");
     }
 
+    function todoSwitch(btn) {
+      var panel = panelOf(btn);
+      var box = boxOf(btn);
+      var input = panel.querySelector(".dl-searchy input");
+      runSearch(panel, box, (input && input.value) || "", btn.dataset.todos === "1");
+    }
+
     function send(btn) {
       var panel = panelOf(btn);
-      var box = btn.closest(".dl-box");
+      var box = boxOf(btn);
+      if (!panel || !box) { return; }
       btn.disabled = true;
       btn.textContent = "Enviando…";
       post("/descargas/enviar", {
@@ -217,10 +361,19 @@
     document.addEventListener("click", function (ev) {
       var b;
       if ((b = ev.target.closest(".dl-ep-open"))) { openEpisode(b); return; }
+      if ((b = ev.target.closest(".dl-close"))) { return; }
       if ((b = ev.target.closest(".dl-open"))) { openBox(b); return; }
       if ((b = ev.target.closest(".dl-ep"))) { search(b); return; }
       if ((b = ev.target.closest(".dl-again"))) { again(b); return; }
+      if ((b = ev.target.closest(".dl-todos"))) { todoSwitch(b); return; }
       if ((b = ev.target.closest(".dl-go"))) { send(b); return; }
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape") { return; }
+      document.querySelectorAll(".dl-panel.dl-modal").forEach(function (p) {
+        if (!p.hidden) { closePanel(p); }
+      });
     });
   })();
   </script>

@@ -23,6 +23,10 @@ import requests
 from . import catalog, config, db, sources
 
 AUDIO_RANK = {"latino": 0, "castellano": 1, "vose": 2, "": 3}
+# Porno/hentai: casi nunca hay latino y el subtitulado sirve. Primero subtitulado,
+# después lo que haya; nunca se descarta ninguna opción.
+ADULT_AUDIO_RANK = {"vose": 0, "castellano": 1, "latino": 2, "": 3}
+ADULT_WORDS = "hentai, xxx, porno, pornografico, adulto, erotico, +18, 18+"
 AUDIO_LABEL = {"latino": "Latino", "castellano": "Castellano", "vose": "Subtitulado", "": "Idioma sin dato"}
 QUALITY_RANK = {"4K": 0, "1080P": 1, "720P": 2, "MICROHD": 3, "HDPRIP": 4, "DVDRIP": 5, "BDRIP": 5,
                 "HDTV": 6, "576P": 7, "480P": 8, "CAM": 9, "TS": 10, "": 11}
@@ -104,15 +108,39 @@ def build_queries(titles, season=None, episode=None, extra="", loose=False):
     return out
 
 
-def order(options, audio_pref=None):
-    """Latino primero; luego la calidad pedida; luego lo más liviano."""
+def adult_words():
+    """Palabras que marcan porno/hentai (editables en Ajustes)."""
+    raw = config.get("descarga_adulto") or ADULT_WORDS
+    return [w.strip() for w in _plain(raw).split(",") if w.strip()]
+
+
+def is_adult(*texts):
+    """¿Es porno o hentai? Se decide por el nombre: es lo único que hay al buscar."""
+    joined = " ".join(_plain(t) for t in texts if t)
+    if not joined:
+        return False
+    return any(word in joined for word in adult_words())
+
+
+def audio_hint(adult=False):
+    """Cómo se ordenaron las opciones, para decirlo en pantalla."""
+    return "subtitulado primero" if adult else "latino primero"
+
+
+def order(options, audio_pref=None, adult=False):
+    """Latino primero; luego la calidad pedida; luego lo más liviano.
+
+    En porno/hentai se invierte el idioma: subtitulado primero y cualquier otro
+    idioma vale igual (no se filtra nada, solo cambia el orden).
+    """
     want_quality = (config.get("descarga_calidad") or "").upper()
+    ranks = ADULT_AUDIO_RANK if adult else AUDIO_RANK
 
     def key(option):
         audio = option.get("audio") or ""
         quality = (option.get("quality") or "").upper()
         return (
-            AUDIO_RANK.get(audio, 3),
+            ranks.get(audio, 3),
             AUDIO_RANK.get(audio_pref, -1) if audio_pref else 0,
             0 if want_quality and quality == want_quality else 1,
             QUALITY_RANK.get(quality, 11),
@@ -146,7 +174,9 @@ def search_episode(tmdb_id, season, episode, extra=""):
             if not _same_show(option.get("title"), titles):
                 continue
             options.append(option)
-    return {"titles": titles, "queries": queries, "options": order(options)}
+    adult = is_adult(*titles, extra)
+    return {"titles": titles, "queries": queries, "options": order(options, adult=adult),
+            "adulto": adult, "audio_hint": audio_hint(adult)}
 
 
 def search_movie(title, year=None, extra="", kinds=("movie",)):
@@ -166,9 +196,11 @@ def search_movie(title, year=None, extra="", kinds=("movie",)):
             # cuantas más palabras del título traiga, más arriba va
             option["score"] = len(set(_words(option.get("title"))) & set(_words(title)))
             options.append(option)
-    options = order(options)
+    adult = is_adult(title, extra)
+    options = order(options, adult=adult)
     options.sort(key=lambda o: -int(o.get("score") or 0))
-    return {"titles": titles, "queries": queries, "options": options}
+    return {"titles": titles, "queries": queries, "options": options,
+            "adulto": adult, "audio_hint": audio_hint(adult)}
 
 
 def search_anything(text, kinds=("movie", "series")):
@@ -184,7 +216,7 @@ def search_anything(text, kinds=("movie", "series")):
         crudos = sources.search(text)[:8]
     except Exception:  # noqa: BLE001 - una fuente caida no debe romper la pagina
         crudos = []
-    found["options"] = order(crudos)
+    found["options"] = order(crudos, adult=found.get("adulto"))
     found["aproximado"] = bool(crudos)
     return found
 
@@ -343,6 +375,12 @@ def send_qbittorrent(link, name=None, category="nas-organizer"):
         r.raise_for_status()
     except requests.RequestException as exc:
         return {"ok": False, "mensaje": f"qBittorrent no aceptó la descarga: {exc}"}
+    # qBittorrent responde 200 con «Ok.» o «Fails.»: el código no basta. Antes un
+    # enlace que no le gustaba quedaba como «enviado» y nunca aparecía en la lista.
+    respuesta = (r.text or "").strip().lower()
+    if respuesta.startswith("fail"):
+        return {"ok": False, "mensaje": ("qBittorrent no aceptó el enlace (puede estar caído el "
+                                          "sitio o el .torrent ya no existe).")}
     return {"ok": True, "mensaje": "Enviado a qBittorrent."}
 
 
