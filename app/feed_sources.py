@@ -96,7 +96,10 @@ def infer_audio(text):
 
 def infer_season_episode(title):
     """Temporada/capítulo del nombre; (None, n) cuando solo se sabe el capítulo."""
-    m = re.search(r"\bS(\d{1,2})[\s._-]*E(\d{1,4})\b", title or "", re.I)
+    # «S01E01E02» (capítulo doble) también tiene que dar temporada y capítulo: con
+    # \b al final no casaba, quedaba como «sin numerar» y colaba para CUALQUIER
+    # capítulo. Caso real: el reboot de 2016 se mandó como si fuera el 5x28.
+    m = re.search(r"\bS(\d{1,2})[\s._-]*E(\d{1,4})(?!\d)", title or "", re.I)
     if m:
         return int(m.group(1)), int(m.group(2))
     for m in _EP_RE.finditer(title or ""):

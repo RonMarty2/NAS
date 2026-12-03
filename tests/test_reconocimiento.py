@@ -345,6 +345,19 @@ def casos_descargas(fallos):
     revisa(any(q.strip() == "The Big Bang Theory" for _s, q in plan),
            f"(i) falta la consulta con el nombre pelado (paquetes): {plan}")
 
+    # (p) Caso real (04-12-2026, Las chicas superpoderosas 5x28): un capítulo doble
+    # «S01E01E02» del reboot de 2016 se leyó como «sin numerar» y coló para
+    # cualquier capítulo; se mandó la serie equivocada 12 veces.
+    from app import feed_sources as _fs
+    revisa(_fs.infer_season_episode("The.Powerpuff.Girls.2016.S01E01E02.480p.x264-mSD") == (1, 1),
+           "(p) S01E01E02 tiene que dar temporada 1, capítulo 1")
+    # Y el paquete que llena 12 huecos va antes que una copia suelta de 1 semilla.
+    elegido = downloads.order([
+        {"title": "suelto", "audio": "", "quality": "480P", "size": 1, "seeds": 1},
+        {"title": "completa", "audio": "", "quality": "1080P", "size": 23 * 1024 ** 3,
+         "seeds": 81, "pack": True, "covers": 12, "season": 1}])[0]["title"]
+    revisa(elegido == "completa", f"(p) el paquete que cubre 12 quedó detrás de la copia suelta")
+
     # (j) Paquete de temporada: se reconoce, se etiqueta y no cuela en otra temporada.
     revisa(downloads._pack_of("The Big Bang Theory 3 Temporada") == 3, "(j) temporada en nombre")
     revisa(downloads._pack_of("Dark Season 2 1080p") == 2, "(j) season en nombre")

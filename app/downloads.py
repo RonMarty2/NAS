@@ -392,12 +392,17 @@ def order(options, audio_pref=None, adult=False):
     def key(option):
         audio = option.get("audio") or ""
         quality = (option.get("quality") or "").upper()
+        cubre = int(option.get("covers") or 0)
+        if option.get("pack") and cubre >= 3:
+            pack_rank = 0          # paquete que llena varios huecos: lo primero
+        elif not option.get("pack"):
+            pack_rank = 1          # el capítulo exacto
+        else:
+            pack_rank = 2          # paquete que llena uno o dos: al final
         return (
             ranks.get(audio, 3),
             AUDIO_RANK.get(audio_pref, -1) if audio_pref else 0,
-            # El capítulo exacto va antes que el paquete de la temporada: el paquete
-            # trae lo que falta, pero también 20 capítulos que ya tienes.
-            1 if option.get("pack") else 0,
+            pack_rank,
             0 if want_quality and quality == want_quality else 1,
             QUALITY_RANK.get(quality, 11),
             # Una opción sin semillas no baja nunca: la salud pesa más que el peso.
@@ -837,6 +842,14 @@ def lote(tmdb_id, season=None, episodes=None, max_at_once=None, force=False):
             if (s, e) in cubiertos:
                 continue      # ya lo trae el paquete que se mandó un momento antes
             opciones = found.get("options") or []
+            # Dos capítulos distintos pueden acabar con la MISMA copia (un paquete
+            # sin temporada en el nombre). Mandarla dos veces es mandar una y
+            # creer que van dos: qBittorrent la une y la app cuenta 12 envíos.
+            usadas = {_hash_of(o.get("link")) for o in enviados if o.get("hash")}
+            if opciones and _hash_of(opciones[0].get("link")) in usadas:
+                cubiertos[(s, e)] = True
+                ya.append({"season": s, "episode": e, "title": "lo trae la misma copia"})
+                continue
             if not opciones:
                 sin_opciones.append({"season": s, "episode": e, "mensaje": found.get("mensaje")})
                 try:
@@ -849,6 +862,7 @@ def lote(tmdb_id, season=None, episodes=None, max_at_once=None, force=False):
             opcion = opciones[0]
             result = send(opcion, kind="series", tmdb_id=tmdb_id, season=s, episode=e)
             item = {"season": s, "episode": e, "title": opcion.get("title"),
+                    "hash": _hash_of(opcion.get("link")),
                     "quality": opcion.get("quality"), "audio": opcion.get("audio"),
                     "paquete": bool(opcion.get("pack")), "cubre": opcion.get("covers") or 0,
                     "ok": bool(result.get("ok")), "mensaje": result.get("mensaje")}
