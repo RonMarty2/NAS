@@ -406,7 +406,18 @@ def casos_descargas(fallos):
     # panel decía «12 ya iban» y no mandaba nada. Con force se buscan igual; y un
     # envío anotado «enviado» que qBittorrent no tiene (envío fantasma) no bloquea.
     db.add_download(kind="series", tmdb_id=555010, season=1, episode=3, status="sin_opciones",
-                    message="Encontraron algo (EliteTorrent 36) pero ninguna copia")
+                    message="Encontraron algo (EliteTorrent 36) pero ninguna copia",
+                    plan=db.PLAN_VERSION)
+    # Y uno de la versión VIEJA (plan 0): no debe bloquear (limpieza de raíz).
+    db.add_download(kind="series", tmdb_id=555010, season=1, episode=3, status="sin_opciones",
+                    message="búsqueda vieja", plan=0)
+    # (el plan nuevo sí bloquea; el viejo no)
+    revisa(db.download_not_found(555010, 1, 3, 1) is True,
+           "(o) el «no encontrado» del plan nuevo tiene que bloquear un día")
+    db.add_download(kind="series", tmdb_id=555011, season=1, episode=1, status="sin_opciones",
+                    message="búsqueda vieja", plan=0)
+    revisa(db.download_not_found(555011, 1, 1, 7) is False,
+           "(o) el «no encontrado» de la versión vieja sigue bloqueando")
     db.add_download(kind="series", tmdb_id=555010, season=1, episode=4, status="enviado",
                     title="fantasma", link="magnet:?xt=urn:btih:" + "ee" * 20)
     llamadas.clear()

@@ -37,6 +37,10 @@
         <button type="button" class="btn btn-primary" id="dl-enviar">Bajar</button>
       </div>
       <p class="meta" id="dl-paste-aviso"></p>
+      <button type="button" class="btn btn-secondary btn-sm" id="dl-limpiar">
+        🧹 Limpiar marcas viejas</button>
+      <p class="meta" id="dl-limpiar-aviso">Olvida los «no encontrado» que dejó la versión
+        anterior y los envíos que el motor no tiene. No borra archivos.</p>
     </section>
 
     <section class="album-section" style="margin-top:22px">
@@ -265,6 +269,19 @@
 
       cargar();
       setInterval(cargar, 5000);
+
+      // Limpiar las marcas que dejó la app vieja (no borra archivos).
+      var limpiarAviso = document.getElementById("dl-limpiar-aviso");
+      document.getElementById("dl-limpiar").addEventListener("click", function () {
+        var boton = this;
+        boton.disabled = true;
+        limpiarAviso.textContent = "Limpiando…";
+        fetch("/descargas/limpiar", { method: "POST" })
+          .then(function (r) { return r.json(); })
+          .then(function (d) { limpiarAviso.textContent = d.mensaje || "Listo."; cargar(); })
+          .catch(function () { limpiarAviso.textContent = "No pude limpiar."; })
+          .then(function () { boton.disabled = false; });
+      });
 
       // Un enlace pegado a mano: imán, .torrent o archivo directo.
       var pasteAviso = document.getElementById("dl-paste-aviso");

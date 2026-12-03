@@ -126,6 +126,13 @@ def _startup():
         threading.Thread(target=auto_move_pending, name="nas-auto-move", daemon=True).start()
     dota.start_background()
     _start_rescate()
+    try:
+        # Al arrancar se limpian las marcas de la versión vieja (no encontrados que
+        # se buscaron mal y envíos que nunca llegaron). Sin esto, un capítulo ya
+        # mandado seguía bloqueado y el panel decía «ya iba».
+        downloads.limpiar()
+    except Exception:  # noqa: BLE001 - arrancar nunca debe depender de esto
+        pass
     _refresh_series_lists()
 
 
@@ -1164,6 +1171,13 @@ def download_test():
 def download_detect():
     """Busca la carpeta `folderwatch` de JDownloader en el NAS."""
     return JSONResponse({"folders": downloads.find_folderwatch()})
+
+
+@app.post("/descargas/limpiar")
+def download_clean():
+    """Borra las marcas viejas: «no encontrado» de la versión anterior y envíos
+    que qBittorrent no tiene. Se puede pedir a mano; también corre al arrancar."""
+    return JSONResponse(downloads.limpiar())
 
 
 @app.get("/descargas/rescatar")

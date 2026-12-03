@@ -603,6 +603,38 @@ def search_anything(text, kinds=("movie", "series")):
     return found
 
 
+# ---------------------------------------------------------------- limpieza
+
+def limpiar():
+    """Limpia de una vez las marcas que dejó la app vieja y no deben contar.
+
+    Existe porque corregir el código no basta: la base sigue con «no encontrado»
+    de una búsqueda que se hacía mal y con «enviado» de envíos que nunca
+    llegaron (el motor era JDownloader y no había carpeta). Esos fantasmas
+    bloqueaban capítulos aunque se volvieran a mandar.
+    """
+    hecho = {"viejas": 0, "perdidas": 0, "mensaje": ""}
+    try:
+        hecho.update(db.limpiar_marcas_viejas())
+    except Exception as exc:  # noqa: BLE001 - se informa, no se esconde
+        hecho["mensaje"] = f"No pude limpiar las marcas viejas: {exc}"
+    hashes = _en_qbittorrent()
+    if hashes is not None:
+        try:
+            hecho["perdidas"] = db.marcar_perdidas(hashes)
+        except Exception as exc:  # noqa: BLE001
+            hecho["mensaje"] += f" No pude revisar los envíos: {exc}"
+    partes = []
+    if hecho.get("viejas"):
+        partes.append(f"{hecho['viejas']} «no encontrado» de la versión vieja")
+    if hecho.get("perdidas"):
+        partes.append(f"{hecho['perdidas']} envío(s) que qBittorrent no tenía")
+    hecho["limpiado"] = bool(partes)
+    hecho["mensaje"] = (", ".join(partes) + " marcados como viejos/perdidos.") if partes \
+        else (hecho["mensaje"] or "No había nada viejo que limpiar.")
+    return hecho
+
+
 # ---------------------------------------------------------------- rescate
 _HASH_RE = re.compile(r"btih:([0-9a-fA-F]{40})", re.I)
 
@@ -788,7 +820,8 @@ def lote(tmdb_id, season=None, episodes=None, max_at_once=None, force=False):
                 sin_opciones.append({"season": s, "episode": e, "mensaje": found.get("mensaje")})
                 try:
                     db.add_download(kind="series", tmdb_id=tmdb_id, season=s, episode=e,
-                                    status="sin_opciones", message=found.get("mensaje"))
+                                    status="sin_opciones", message=found.get("mensaje"),
+                                    plan=db.PLAN_VERSION)
                 except Exception:  # noqa: BLE001 - el resumen ya lo dice
                     pass
                 continue

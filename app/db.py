@@ -1,5 +1,6 @@
 """Capa de base de datos (SQLite, sin ORM para mantenerlo simple)."""
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -198,6 +199,15 @@ CREATE TABLE IF NOT EXISTS descargas (
 """
 
 # Columnas añadidas después de la primera versión (migración para BD existentes).
+# Versión del plan de consultas (downloads.query_plan). Se sube cuando cambia
+# CÓMO se busca: así lo que falló con la versión vieja no cuenta para la nueva.
+# 2 = consultas por fuente con SxxExx y título original (04-12-2026).
+PLAN_VERSION = 2
+
+_DL_MIGRATIONS = {
+    "plan": "INTEGER DEFAULT 0",
+}
+
 _MIGRATIONS = {
     "artist": "TEXT",
     "album": "TEXT",
@@ -222,6 +232,13 @@ def init_db():
         for col, coltype in _MIGRATIONS.items():
             if col not in existing:
                 conn.execute(f"ALTER TABLE items ADD COLUMN {col} {coltype}")
+        # La tabla de descargas también crece: se le añaden columnas sin perder
+        # nada. `plan` dice con qué versión de las consultas se buscó: lo que
+        # falló con la app vieja no puede seguir bloqueando a la nueva.
+        existing_dl = {r["name"] for r in conn.execute("PRAGMA table_info(descargas)").fetchall()}
+        for col, coltype in _DL_MIGRATIONS.items():
+            if col not in existing_dl:
+                conn.execute(f"ALTER TABLE descargas ADD COLUMN {col} {coltype}")
         existing_catalog = {r["name"] for r in conn.execute("PRAGMA table_info(catalog_files)").fetchall()}
         catalog_migrations = {
             "quality": "TEXT",
@@ -559,14 +576,14 @@ def remove_wishlist_item(item_id):
 
 def add_download(kind="series", tmdb_id=None, title=None, season=None, episode=None,
                  release=None, quality=None, audio=None, size=None, link=None, page=None,
-                 status="enviado", message=None):
+                 status="enviado", message=None, plan=None):
     """Anota una descarga enviada (para mostrarla y no mandarla dos veces)."""
     with _lock, get_conn() as conn:
         cur = conn.execute(
             "INSERT INTO descargas(kind, tmdb_id, title, season, episode, release, quality,"
-            " audio, size, link, page, status, message) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " audio, size, link, page, status, message, plan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (kind, tmdb_id, title, season, episode, release, quality, audio, size, link, page,
-             status, message))
+             status, message, plan))
         return cur.lastrowid
 
 
@@ -586,6 +603,51 @@ def download_in_flight(tmdb_id, season, episode):
             (tmdb_id, season, episode)).fetchone()
 
 
+def limpiar_marcas_viejas(dias_sin_opciones=0):
+    """Borra las marcas que estorban de versiones anteriores (limpieza de raíz).
+
+    Qué limpia, y por qué:
+    - «sin_opciones» con plan viejo: fallaron porque se preguntaba mal. Ya no
+      cuentan (download_not_found filtra por PLAN_VERSION), pero se marcan
+      «viejo» para que se vean en la lista por lo que fueron.
+    - «enviado» que qBittorrent no tiene: el motor era JDownloader y no había
+      carpeta. Se marcan «perdido».
+    Devuelve cuántas de cada una.
+    """
+    with _lock, get_conn() as conn:
+        cur = conn.execute(
+            "UPDATE descargas SET status='viejo',"
+            " message=COALESCE(message,'') || ' (búsqueda de una versión anterior)'"
+            " WHERE status='sin_opciones' AND COALESCE(plan, 0) <> ?",
+            (PLAN_VERSION,))
+        viejas = cur.rowcount or 0
+    return {"viejas": viejas}
+
+
+def marcar_perdidas(hashes):
+    """Marca «perdido» todo lo anotado «enviado» que qBittorrent no tiene.
+
+    `hashes` = los infoHash que el motor SÍ tiene. Se compara en Python porque
+    el hash vive dentro del imán (columna `link`).
+    """
+    hashes = {h.lower() for h in (hashes or [])}
+    marcadas = 0
+    with _lock, get_conn() as conn:
+        filas = conn.execute(
+            "SELECT id, link FROM descargas WHERE status IN ('enviado','bajando')").fetchall()
+        for fila in filas:
+            m = re.search(r"btih:([0-9a-fA-F]{40})", fila["link"] or "")
+            if not m:
+                continue
+            if m.group(1).lower() in hashes:
+                continue
+            conn.execute("UPDATE descargas SET status='perdido',"
+                         " message='Se anotó enviado pero qBittorrent no lo tiene.'"
+                         " WHERE id=?", (fila["id"],))
+            marcadas += 1
+    return marcadas
+
+
 def set_download_status(download_id, status, message=None):
     """Cambia el estado de una descarga enviada (p.ej. «reemplazado»)."""
     with _lock, get_conn() as conn:
@@ -603,11 +665,15 @@ def download_not_found(tmdb_id, season, episode, days=7):
     if days <= 0:
         return False
     with _lock, get_conn() as conn:
+        # Solo cuenta lo buscado con las consultas de AHORA: un «sin_opciones» de
+        # la versión anterior (que preguntaba «Título 5x22» y daba 0) no debe
+        # bloquear el capítulo durante días.
         row = conn.execute(
             "SELECT id FROM descargas WHERE tmdb_id=? AND season=? AND episode=?"
-            " AND status='sin_opciones' AND created_at >= datetime('now', ?)"
+            " AND status='sin_opciones' AND COALESCE(plan, 0)=?"
+            " AND created_at >= datetime('now', ?)"
             " ORDER BY id DESC LIMIT 1",
-            (tmdb_id, season, episode, f"-{days} days")).fetchone()
+            (tmdb_id, season, episode, PLAN_VERSION, f"-{days} days")).fetchone()
         return row is not None
 
 
