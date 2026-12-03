@@ -921,18 +921,39 @@ def _qb_prefs(session):
         pass
 
 
+def save_path_ok(path):
+    """La carpeta donde qBittorrent va a guardar: tiene que ser una ruta del NAS.
+
+    Caso real (04-12-2026): la app de prueba en el PC mandó «C:/Users/…» y el
+    torrent se descargó en `/downloads/C:/Users/…` (dentro del contenedor), fuera
+    de la carpeta que la app vigila. El archivo bajó y no aparecía: el botón decía
+    «descargado» y en la cola no había nada. Una ruta relativa o de Windows se
+    descarta y se usa la de qBittorrent, que sí ve la carpeta.
+    """
+    path = (path or "").strip()
+    if not path.startswith("/"):
+        return False
+    if re.match(r"^/[A-Za-z]:", path) or "\\\\" in path:
+        return False
+    return True
+
+
 def send_qbittorrent(link, name=None, category="nas-organizer"):
     session, error = _qb_session()
     if not session:
         return {"ok": False, "mensaje": error}
     _qb_prefs(session)
+    datos = {
+        "urls": with_trackers(link),
+        "category": category,
+        "autoTMM": "false",
+    }
+    destino = config.get("downloads_dir") or ""
+    if save_path_ok(destino):
+        datos["savepath"] = destino.strip()
     try:
-        r = session.post(session.headers["Referer"] + "/api/v2/torrents/add", timeout=20, data={
-            "urls": with_trackers(link),
-            "savepath": config.get("downloads_dir") or "",
-            "category": category,
-            "autoTMM": "false",
-        })
+        r = session.post(session.headers["Referer"] + "/api/v2/torrents/add", timeout=20,
+                         data=datos)
         r.raise_for_status()
     except requests.RequestException as exc:
         return {"ok": False, "mensaje": f"qBittorrent no aceptó la descarga: {exc}"}

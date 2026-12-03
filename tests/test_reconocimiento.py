@@ -360,6 +360,13 @@ def casos_descargas(fallos):
     _cfg.set("descarga_max_gb", "0")
     _cfg.set("descarga_min_semillas", "0")
 
+    # (carpeta) La ruta que se le manda a qBittorrent tiene que ser del NAS.
+    # Caso real (04-12-2026): una ruta de Windows dejó el episodio en
+    # /downloads/C:/Users/… (dentro del contenedor): bajó y no aparecía en la cola.
+    revisa(downloads.save_path_ok("/volume1/descargas") and not downloads.save_path_ok("C:/Users/x")
+           and not downloads.save_path_ok("descargas") and not downloads.save_path_ok("/downloads/C:/x")
+           and not downloads.save_path_ok(""), f"(carpeta) ruta de guardado mal validada")
+
     # (l) Un «no encontré» no se guarda 10 minutos: una fuente caída no envenena
     # la pantalla (antes, una búsqueda respondió en 0.1 s con el vacío cacheado).
     clave = ("prueba vacio", ("tpb",))
