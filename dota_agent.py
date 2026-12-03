@@ -15,6 +15,7 @@ Variables (opcionales): NAS_URL, NAS_USER, NAS_PASS
 """
 import base64
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -44,7 +45,8 @@ def dota_abierto():
 
 def avisar(playing):
     """Le dice al NAS. Devuelve el estado que contestó (o {} si no pudo)."""
-    datos = urllib.parse.urlencode({"playing": 1 if playing else 0}).encode()
+    datos = urllib.parse.urlencode({"playing": 1 if playing else 0,
+                                    "device": socket.gethostname() or "pc"}).encode()
     peticion = urllib.request.Request(NAS + "/dota", data=datos)
     if CLAVE:
         usuario = (USER + ":" + CLAVE).encode()

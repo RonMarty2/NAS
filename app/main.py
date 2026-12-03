@@ -1201,9 +1201,15 @@ def dota_state():
 
 
 @app.post("/dota")
-def dota_report(playing: int = Form(0)):
-    """El PC avisa cada 20-30 s si `dota2.exe` está abierto (ver pc_auditor)."""
-    return JSONResponse(dota.report(bool(playing)))
+def dota_report(playing: int = Form(0), device: str = Form("")):
+    """Cada máquina avisa cada minuto si `dota2.exe` está abierto.
+
+    `device` es el nombre de la máquina (el PC de escritorio, el portátil…): si
+    cualquiera está jugando, la app pausa. Hoy solo hay un agente instalado
+    (`dota_agent.py` + tarea programada); si Ronald juega en el portátil, se
+    instala el mismo archivo allá y avisa con su propio nombre.
+    """
+    return JSONResponse(dota.report(bool(playing), device))
 
 
 @app.get("/catalog/series", response_class=HTMLResponse)

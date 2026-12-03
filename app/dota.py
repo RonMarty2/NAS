@@ -22,6 +22,11 @@ ESPERA_AL_VOLVER = 60   # 60 s cerrado antes de reanudar (por si cambia de parti
 _SLEEP = 15
 
 _state = {"visto": 0.0, "jugando": False, "pausados": [], "ultimo_cambio": 0.0}
+# Cada máquina avisa por su nombre (PC de escritorio, portátil…). Si CUALQUIERA
+# está jugando, la app pausa: hoy solo hay un agente, pero si Ronald juega en el
+# portátil tiene que valer también (no que se pisen los avisos).
+_maquinas = {}      # nombre -> {"jugando": bool, "visto": float}
+_maquina_lock = threading.Lock()
 _lock = threading.Lock()
 _hilo = None
 
@@ -32,23 +37,33 @@ def enabled():
     return raw not in ("0", "false", "no", "off")
 
 
-def report(playing):
-    """El PC avisa si `dota2.exe` está abierto. Devuelve el estado guardado."""
+def report(playing, device=""):
+    """Una máquina avisa si `dota2.exe` está abierto. Devuelve el estado guardado."""
+    nombre = (device or "pc").strip()[:40] or "pc"
+    ahora = time.time()
+    with _maquina_lock:
+        _maquinas[nombre] = {"jugando": bool(playing), "visto": ahora}
     with _lock:
-        _state["visto"] = time.time()
+        _state["visto"] = ahora
         if bool(playing) != _state["jugando"]:
-            _state["ultimo_cambio"] = time.time()
+            _state["ultimo_cambio"] = ahora
         _state["jugando"] = bool(playing)
         return dict(_state)
 
 
 def playing():
-    """¿Hay partida ahora mismo? (aviso reciente y del PC)."""
+    """¿Hay partida en alguna máquina? (aviso de hace menos de VENTANA)."""
     if not enabled():
         return False
+    ahora = time.time()
+    with _maquina_lock:
+        maquinas = dict(_maquinas)
+    if maquinas:
+        return any(m["jugando"] and (ahora - m["visto"]) < VENTANA for m in maquinas.values())
     with _lock:
         visto, jugando = _state["visto"], _state["jugando"]
-    return bool(jugando) and (time.time() - visto) < VENTANA
+    return bool(jugando) and (ahora - visto) < VENTANA
+
 
 
 def heavy_ok():
@@ -60,10 +75,15 @@ def state():
     """Lo que se muestra en la pantalla de Descargas."""
     with _lock:
         data = dict(_state)
+    with _maquina_lock:
+        maquinas = dict(_maquinas)
     data["activo"] = playing()
     data["habilitado"] = enabled()
     data["hace"] = int(time.time() - data["visto"]) if data["visto"] else None
     data["pausados"] = len(data["pausados"])
+    data["maquinas"] = [{"nombre": k, "jugando": v["jugando"],
+                          "hace": int(time.time() - v["visto"])}
+                         for k, v in sorted(maquinas.items())]
     return data
 
 
