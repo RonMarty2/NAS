@@ -213,6 +213,16 @@
               b.textContent = ep;
               row.appendChild(b);
             });
+            // De a uno es un martirio con temporadas de 20 huecos: el lote baja
+            // todos los de esta temporada y dice cuáles no encontró.
+            var todo = document.createElement("button");
+            todo.type = "button";
+            todo.className = "btn btn-secondary btn-sm dl-lote";
+            todo.dataset.season = season;
+            todo.dataset.eps = bySeason[season].join(",");
+            todo.textContent = "\u2913 Bajar los " + bySeason[season].length;
+            todo.title = "Manda a descargar todos los capítulos que faltan de esta temporada";
+            row.appendChild(todo);
             panel.appendChild(row);
           });
           status(panel, "Elige el capítulo que quieres bajar.");
@@ -250,7 +260,10 @@
       status(panel, "Buscando" + where + "… (unos segundos)");
       post("/descargas/buscar", data).then(function (found) {
         if (!found.options || !found.options.length) {
-          status(panel, "No encontré nada. Prueba escribiendo el nombre como lo usa el sitio:");
+          // Quién lo tiene y quién no, por su nombre: un «no encontré» mudo deja
+          // al usuario sin saber si probar otro nombre o rendirse.
+          status(panel, (found.mensaje ? found.mensaje + " " : "") +
+            "Prueba escribiendo el nombre como lo usa el sitio:", "dl-err");
         }
         renderOptions(panel, found.options || [], { hint: found.audio_hint, todos: todos });
         panel.appendChild(searchBar(found.titles && found.titles[0] ? found.titles[0] : ""));
@@ -273,6 +286,11 @@
       }
       var audio = o.audio ? '<span class="dl-tag ' + o.audio + '">' + (AUDIO[o.audio] || o.audio) + "</span>" : "";
       var quality = o.quality ? '<span class="dl-tag">' + o.quality + "</span>" : "";
+      if (o.pack) {
+        // Paquete de la temporada: se dice cuántos huecos llena, no solo «temporada».
+        quality += '<span class="dl-tag">\ud83d\udce6 ' +
+          (o.covers ? "cubre " + o.covers + " que te faltan" : "temporada") + "</span>";
+      }
       var size = o.size_label ? o.size_label + " · " : "";
       var main = document.createElement("div");
       main.className = "dl-opt-main";
@@ -530,6 +548,35 @@
       runSearch(panel, box, (input && input.value) || "", btn.dataset.todos === "1");
     }
 
+    // Lote: los capítulos que faltan de una temporada, de una vez.
+    function lote(btn) {
+      var panel = panelOf(btn);
+      var box = boxOf(btn);
+      if (!panel || !box) { return; }
+      var antes = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Mandando…";
+      post("/descargas/lote", { tmdb_id: box.dataset.tmdb || 0, season: btn.dataset.season || 0,
+                                 episodes: btn.dataset.eps || "" })
+        .then(function (res) {
+          status(panel, res.mensaje || "Listo.", res.ok ? "dl-ok" : "dl-err");
+          btn.textContent = res.ok ? "\u2714 Mandados" : antes;
+          btn.disabled = false;
+          if (res.ok && res.enviados && res.enviados.length) {
+            var link = document.createElement("a");
+            link.href = "/descargas";
+            link.textContent = "Ver progreso en Descargas →";
+            link.style.display = "inline-block";
+            link.style.marginTop = "6px";
+            panel.appendChild(link);
+          }
+        })
+        .catch(function () {
+          status(panel, "No pude mandar el lote.", "dl-err");
+          btn.textContent = antes; btn.disabled = false;
+        });
+    }
+
     function send(btn) {
       var panel = panelOf(btn);
       var box = boxOf(btn);
@@ -566,6 +613,7 @@
       if ((b = ev.target.closest(".dl-open"))) { openBox(b); return; }
       if ((b = ev.target.closest(".dl-ep"))) { search(b); return; }
       if ((b = ev.target.closest(".dl-chip"))) { toggleChip(b); return; }
+      if ((b = ev.target.closest(".dl-lote"))) { lote(b); return; }
       if ((b = ev.target.closest(".dl-best"))) { bestOf(b); return; }
       if ((b = ev.target.closest(".dl-again"))) { again(b); return; }
       if ((b = ev.target.closest(".dl-todos"))) { todoSwitch(b); return; }

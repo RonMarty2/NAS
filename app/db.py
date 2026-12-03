@@ -586,6 +586,24 @@ def download_in_flight(tmdb_id, season, episode):
             (tmdb_id, season, episode)).fetchone()
 
 
+def download_not_found(tmdb_id, season, episode, days=7):
+    """¿Se buscó hace poco y no había nada? (para no repetir la misma búsqueda).
+
+    `days` = 0 dice «vuelve a buscar siempre». Un «no encontré» no es para
+    siempre: el capítulo puede aparecer, así que se reintenta a los N días.
+    """
+    days = int(days or 0)
+    if days <= 0:
+        return False
+    with _lock, get_conn() as conn:
+        row = conn.execute(
+            "SELECT id FROM descargas WHERE tmdb_id=? AND season=? AND episode=?"
+            " AND status='sin_opciones' AND created_at >= datetime('now', ?)"
+            " ORDER BY id DESC LIMIT 1",
+            (tmdb_id, season, episode, f"-{days} days")).fetchone()
+        return row is not None
+
+
 # ---------------- Items (cola y historial) ----------------
 
 def add_item(original_path, filename, size_bytes=0):

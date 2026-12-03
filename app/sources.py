@@ -152,14 +152,34 @@ def parse_results(html_text):
     return out
 
 
+_ELITE_TURNO = {"t": 0.0}
+_ELITE_TURNO_LOCK = threading.Lock()
+
+
 def search_elitetorrent(query):
-    """Busca en EliteTorrent y devuelve opciones (sin resolver el enlace final)."""
-    try:
-        r = _session().get(_ELITE + "/", params={"s": query}, timeout=TIMEOUT)
-        r.raise_for_status()
-    except requests.RequestException:
-        return []
-    return parse_results(r.text)
+    """Busca en EliteTorrent y devuelve opciones (sin resolver el enlace final).
+
+    Con turno: el plan manda 3-5 consultas por fuente a la vez y el sitio no
+    quiere ráfagas (empezó a responder vacío).
+    """
+    for intento in (0, 1):
+        with _ELITE_TURNO_LOCK:
+            ahora = time.monotonic()
+            espera = max(0.0, _ELITE_TURNO["t"] + 0.4 - ahora)
+            _ELITE_TURNO["t"] = ahora + espera
+        if espera:
+            time.sleep(espera)
+        try:
+            r = _session().get(_ELITE + "/", params={"s": query}, timeout=TIMEOUT)
+            r.raise_for_status()
+        except requests.RequestException:
+            time.sleep(0.6)
+            continue
+        if not r.text.strip():            # respuesta vacía = nos apuró: otro intento
+            time.sleep(0.8)
+            continue
+        return parse_results(r.text)
+    return []
 
 
 def resolve(option):
@@ -267,11 +287,14 @@ def details(page, timeout=TIMEOUT):
 
 
 # ---------------------------------------------------------------- agregador
-# Cuatro fuentes en paralelo, cada una con su tiempo. La que no responde no
+# Cinco fuentes en paralelo, cada una con su tiempo. La que no responde no
 # hunde la búsqueda: se devuelve lo que llegó y la pantalla lo dice.
 _CACHE = {}
-_CACHE_MAX = 300
-_CACHE_TTL = 600          # 10 min: repetir la misma búsqueda debe ser instantáneo
+_CACHE_MAX = 500
+_CACHE_TTL = 600          # 10 min cuando sí encontró algo: repetir es instantáneo
+_CACHE_EMPTY_TTL = 60     # 1 min cuando no encontró nada. Antes eran 10 min: una
+#                           fuente caída (o una consulta mal escrita) dejaba la
+#                           pantalla en «no hay nada» aunque la siguiente sí trajera.
 _CACHE_LOCK = threading.Lock()
 
 
@@ -284,6 +307,7 @@ def source_table():
         "nyaa": ("Nyaa", feed_sources.search_nyaa),
         "sukebei": ("Sukebei", feed_sources.search_sukebei),
         "tpb": ("The Pirate Bay", feed_sources.search_tpb),
+        "prowlarr": ("Prowlarr", search_prowlarr),
     }
 
 
@@ -297,24 +321,119 @@ def enabled_sources():
     except Exception:  # noqa: BLE001 - sin ajustes, se usan todas
         raw = ""
     if not raw:
-        return list(table)
+        slugs = [s for s in table if s != "prowlarr"]
+        if (config.get("prowlarr_url") or "").strip():
+            slugs.append("prowlarr")
+        return slugs
     chosen = [slug.strip() for slug in raw.split(",") if slug.strip() in table]
-    return chosen or list(table)
+    if "prowlarr" in chosen and not (config.get("prowlarr_url") or "").strip():
+        chosen.remove("prowlarr")     # pedida pero sin configurar: no cuenta
+    return chosen or [s for s in table if s != "prowlarr"]
 
 
 def _cached(key):
     with _CACHE_LOCK:
         hit = _CACHE.get(key)
-    if hit and (time.monotonic() - hit[1]) < _CACHE_TTL:
-        return list(hit[0])
+    if not hit:
+        return None
+    options, when = hit
+    ttl = _CACHE_TTL if options else _CACHE_EMPTY_TTL
+    if (time.monotonic() - when) < ttl:
+        return list(options)
     return None
 
 
 def _remember(key, options):
     with _CACHE_LOCK:
         if len(_CACHE) >= _CACHE_MAX:
-            _CACHE.clear()
+            # Fuera lo más viejo, no todo: tirar la caché entera por una consulta
+            # nueva volvía a pedir lo mismo en cada búsqueda.
+            oldest = sorted(_CACHE.items(), key=lambda kv: kv[1][1])[: _CACHE_MAX // 4]
+            for old_key, _ in oldest:
+                _CACHE.pop(old_key, None)
         _CACHE[key] = (list(options), time.monotonic())
+
+
+def _one(slug, query):
+    """Una fuente y una consulta, con su propia caché."""
+    query = (query or "").strip()
+    table = source_table()
+    if not query or slug not in table:
+        return []
+    key = (query.lower(), (slug,))
+    hit = _cached(key)
+    if hit is not None:
+        return hit
+    try:
+        got = table[slug][1](query) or []
+    except Exception:  # noqa: BLE001 - una fuente rota no rompe la búsqueda
+        got = []
+    for option in got:
+        option.setdefault("source", slug)
+        option.setdefault("source_label", table[slug][0])
+    _remember(key, got)
+    return got
+
+
+def _option_key(option):
+    """Huella para no repetir la misma opción si la trajeron dos consultas."""
+    link = option.get("link") or ""
+    if link:
+        return link.split("&")[0] or link
+    return (option.get("page") or "", (option.get("title") or "").lower())
+
+
+def search_plan(pairs, timeout=22):
+    """Varias (fuente, consulta) a la vez, todas en paralelo.
+
+    Devuelve `(opciones, por_fuente)`. `por_fuente` cuenta lo que trajo cada
+    fuente y sirve para decir con nombres quién no lo tiene («EliteTorrent no lo
+    tiene; TPB tiene la temporada 7») en vez de un «no encontré» mudo.
+
+    El tiempo es global: las consultas que no llegan no esperan a las demás.
+    Sin esto, cada consulta iba en serie y ampliar las formas del nombre (lo que
+    hace que encuentre) costaba 10 s por capítulo.
+    """
+    table = source_table()
+    limpios, vistos = [], set()
+    for pair in pairs or []:
+        try:
+            slug, query = pair[0], (pair[1] or "").strip()
+        except (TypeError, IndexError):
+            continue
+        if slug not in table or not query:
+            continue
+        key = (slug, query.lower())
+        if key in vistos:
+            continue
+        vistos.add(key)
+        limpios.append((slug, query))
+    por_fuente = {table[slug][0]: 0 for slug, _ in limpios}
+    if not limpios:
+        return [], por_fuente
+    opciones, claves = [], set()
+    pool = ThreadPoolExecutor(max_workers=min(16, len(limpios)))
+    try:
+        futures = {pool.submit(_one, slug, query): slug for slug, query in limpios}
+        for future in as_completed(futures, timeout=timeout):
+            slug = futures[future]
+            try:
+                got = future.result() or []
+            except Exception:  # noqa: BLE001 - una fuente rota no rompe la búsqueda
+                got = []
+            label = table[slug][0]
+            for option in got:
+                key = _option_key(option)
+                if key in claves:
+                    continue
+                claves.add(key)
+                opciones.append(option)
+                por_fuente[label] += 1
+    except FuturesTimeoutError:
+        pass                      # se queda con lo que ya llegó
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return opciones, por_fuente
 
 
 def search_all(query, only=None, timeout=16):
@@ -333,40 +452,61 @@ def search_all(query, only=None, timeout=16):
         wanted = enabled_sources()
     if not wanted:
         return []
-    key = (query.lower(), tuple(wanted))
-    hit = _cached(key)
-    if hit is not None:
-        return hit
-
-    merged = []
-    pool = ThreadPoolExecutor(max_workers=len(wanted))
-    try:
-        futures = {pool.submit(table[slug][1], query): slug for slug in wanted}
-        for future in as_completed(futures, timeout=timeout):
-            try:
-                got = future.result() or []
-            except Exception:  # noqa: BLE001 - una fuente rota no rompe la búsqueda
-                got = []
-            slug = futures[future]
-            for option in got:
-                option.setdefault("source", slug)
-                option.setdefault("source_label", table[slug][0])
-            merged.extend(got)
-    except FuturesTimeoutError:
-        pass                     # se queda con lo que ya llegó
-    finally:
-        pool.shutdown(wait=False)
-    _remember(key, merged)
-    return merged
+    opciones, _por_fuente = search_plan([(slug, query) for slug in wanted], timeout=timeout)
+    return opciones
 
 
 def search(query, source="all"):
     """Punto de entrada: todas las opciones para una consulta."""
     if source in ("all", "", None):
         return search_all(query)
-    if source == "elitetorrent":
-        return search_elitetorrent(query)
-    table = source_table()
-    if source in table:
-        return table[source][1](query) or []
-    return []
+    return _one(source, query)
+
+
+# ---------------------------------------------------------------- Prowlarr
+def search_prowlarr(query):
+    """Prowlarr: un contenedor con muchos indexadores a la vez (API JSON).
+
+    No está instalado hoy; si algún día se pone (Ajustes → Prowlarr URL y key),
+    entra como una fuente más sin tocar nada del resto. Devuelve `[]` si no está
+    configurado: la app funciona igual con las cuatro públicas.
+    """
+    from . import config
+    base = (config.get("prowlarr_url") or "").strip().rstrip("/")
+    key = (config.get("prowlarr_key") or "").strip()
+    if not base or not key:
+        return []
+    try:
+        r = _session().get(base + "/api/v1/search", timeout=TIMEOUT,
+                           params={"query": query, "type": "search", "limit": 60},
+                           headers={"X-Api-Key": key})
+        r.raise_for_status()
+        data = r.json()
+    except (requests.RequestException, ValueError):
+        return []
+    from . import feed_sources
+    out = []
+    for row in data if isinstance(data, list) else []:
+        title = (row.get("title") or "").strip()
+        if not title:
+            continue
+        link = row.get("magnetUrl") or row.get("downloadUrl") or row.get("guid") or ""
+        if link and not link.startswith("magnet:") and "apikey=" not in link:
+            link += ("&" if "?" in link else "?") + "apikey=" + urllib.parse.quote(key)
+        season, episode = feed_sources.infer_season_episode(title)
+        kind = feed_sources.infer_kind(title)
+        cats = [int(c) for c in (row.get("categories") or []) if str(c).isdigit()]
+        if any(2000 <= c < 3000 for c in cats):
+            kind = "movie"
+        elif any(5000 <= c < 6000 for c in cats):
+            kind = "series"
+        out.append({
+            "source": "prowlarr", "source_label": (row.get("indexer") or "Prowlarr"),
+            "kind": kind, "title": title, "page": row.get("infoUrl") or link,
+            "link": link, "size": int(row.get("size") or 0),
+            "quality": feed_sources.infer_quality(title),
+            "audio": feed_sources.infer_audio(title),
+            "seeds": int(row.get("seeders") or 0), "peers": int(row.get("leechers") or 0),
+            "season": season, "episode": episode,
+        })
+    return out

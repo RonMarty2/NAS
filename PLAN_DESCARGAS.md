@@ -1,9 +1,77 @@
 # Plan: bajar los faltantes desde la propia app
 
-Estado: **funcionando de punta a punta, con bugs por cerrar** (2026-12-02): buscar en EliteTorrent,
-elegir opción, mandar a qBittorrent y ver el progreso en la pestaña **Descargas**. Falta probar una
-descarga real completa en el NAS, el botón en «archivos rotos», el lote por serie y el aviso al
-terminar. Detalle en `BITACORA.md` (sesión 2026-12-02).
+Estado (auditoría 2026-12-04): **el motor funciona; la búsqueda casi nunca encuentra**. Está
+probado en el NAS que qBittorrent recibe, baja (1.5 MB/s), informa progreso y guarda donde el
+vigilante mira. Lo que falla es el paso anterior: el botón ⬇ de Faltantes hace **una sola consulta
+en formato `7x06`**, sin el título original, y con eso 4 de 4 series reales dan **0 opciones**; con
+las consultas ampliadas las mismas fuentes devuelven 108. Detalle medido y plan revisado abajo, y en
+`BITACORA.md` (sesión 2026-12-04).
+
+## Auditoría 2026-12-04: qué se probó y qué salió
+
+Todo contra la app viva (`:8678`) y el motor real (`:8085`), con Dota cerrado.
+
+**Funciona (medido):**
+- Motor qBittorrent 5.3.1, categoría `nas-organizer`, `save_path=/volume1/descargas` (la misma
+  carpeta que vigila la app). Un envío real bajó a 1.5 MB/s.
+- Envío desde la app: resuelve el `.torrent` de EliteTorrent (base64 ×4 + rot13) y qBittorrent lo
+  acepta. Las cinco descargas de la lista las mandó la app.
+- Búsqueda libre (`kind=any`): 40 opciones en 4.8 s (TPB, con semillas).
+- Panel con fichas, filtros (audio, calidad, fuente, orden) y botón ⬇ en Faltantes, Deseos,
+  tarjetas y «por mejorar».
+- Aviso al llegar algo a la bandeja: `notify` (ntfy/Discord/Telegram) se dispara desde `watcher`.
+- Las cuatro fuentes responden hoy desde el NAS.
+
+**No funciona (causa medida, no supuesta):**
+1. **Consultas**: `build_queries` arma una sola forma, `Título 7x06`. TPB/Nyaa piden `S07E06`;
+   los sitios hispanos a veces piden `Temporada N` o el título original. Prueba: Big Bang T7E6 con
+   la consulta actual → 0; con local+original × (`7x06`, `S07E06`, `Temporada 7`) → **108 opciones**
+   (La Niñera, 22). Es el bug que deja el botón ⬇ de adorno.
+2. **Título original vacío**: la app solo probó el título traducido en las 4 series (la caché de
+   TMDB no trae `original_title` o no se pobló). Sin él no se encuentra nada en fuentes en inglés.
+3. **Caché de vacíos**: `_remember` guarda el `0` 10 minutos. Una búsqueda posterior respondió en
+   0.1 s porque el fallo de la anterior seguía cacheado.
+4. **Paquetes de temporada sin control**: `_episode_matches` acepta cualquier nombre sin número,
+   así que «The Big Bang Theory 3 Temporada» entra como opción para T7E6; y el nombre no se parsea
+   (`season=None`). Faltan las etiquetas «cubre N de los que te faltan».
+5. **Sin tope de peso, sin semillas mínimas, sin descartar `sample`** al buscar (solo se ordena).
+6. **Sin lote**: es capítulo por capítulo.
+7. **Sin DDL**: no hay buscador de enlaces directos; JDownloader solo por `.crawljob` y
+   `/descargas/detectar` devolvió `[]` (no encuentra su carpeta vigilada; puede que ya no esté).
+8. **Imagen vieja en el NAS**: no trae `swarm`/`trackers`/cola ni el botón «Quitar la cola».
+9. **Dota**: no hay límite ni pausa automática al abrir el juego.
+10. **Sin login** (riesgo ya conocido).
+
+## Plan revisado (por clases, en orden de lo que desbloquea)
+
+**Fase A — que encuentre (sin esto no hay nada que descargar).**
+- A1. Consultas por clase: cada título (local, original, y variante corta sin artículos) × formato
+  (`7x06`, `S07E06`, `Temporada N`, `Season N`), en paralelo, deduplicadas por infoHash/página.
+  Como máximo 6-8 consultas; la variante corta solo si las anteriores dan 0.
+- A2. Poblar `original_title` en la caché de TMDB (revisar la ingesta; si falta, completarla).
+- A3. No cachear resultados vacíos (TTL 60 s) y cachear por fuente.
+- A4. Reconocer paquete de temporada (`Temporada N`, `Season N`, `Completa`, `S01` suelto) y
+  etiquetarlo: «cubre 2 de los que te faltan (y repite 20)». Descartar paquetes de otra temporada.
+- A5. Semillas mínimas, tope de peso y `junk_patterns` (`sample`, `trailer`) al filtrar. Marcar
+  «sin semillas» en vez de ocultar.
+- A6. Cuando no haya nada, decirlo con nombres: «EliteTorrent no lo tiene; TPB tiene la temporada 7».
+
+**Fase B — bajar de a muchos.** Lote por serie/temporada (1-2 a la vez, sin repetir lo que ya está
+en curso), reintento, «no encontrado» con fecha (`recheck_days`), contador en la pestaña Descargas
+y aviso al terminar (no solo al llegar a la bandeja).
+
+**Fase C — de donde sea.** Elegir una vía para más fuentes: Prowlarr (un contenedor, Torznab,
+indexadores) o raspar 2-3 sitios hispanos (MejorTorrent, DonTorrent, TodoTorrents). DDL: confirmar
+si JDownloader sigue en el NAS; si no, descarga directa http desde la app. Y «pegar enlace»
+(magnet/http) en Faltantes y Deseos, que quedó de la Fase 1 original.
+
+**Fase D — convivencia.** Límite/pausa automática mientras `dota2.exe` esté abierto (el PC ya lo
+detecta) y login para que no cualquiera mande descargas.
+
+**Antes de publicar**: correr `tests/test_reconocimiento.py` y reconstruir la imagen
+(Detener → Limpiar → borrar imagen → Construir). Cada caso real que falle se agrega como prueba:
+`[1080p Latino]` gana, `S07E06` encuentra lo que `7x06` no, el paquete de otra temporada no cuela,
+el vacío no se cachea 10 min.
 
 ## En simple (lo que se ve en pantalla)
 

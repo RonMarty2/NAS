@@ -16,6 +16,7 @@ import datetime
 import json
 import re
 import threading
+import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 
@@ -182,12 +183,43 @@ def search_sukebei(query):
     return _search_rss(query, "sukebei")
 
 
+# Turno por sitio: apibay.org corta (respuestas vacías) cuando le llegan varias
+# consultas a la vez, y el plan de búsqueda manda 2-4 por fuente en paralelo. Se
+# reserva un turno por sitio y se reintenta lo que vuelve 429/5xx.
+_TURNO = {}
+_TURNO_LOCK = threading.Lock()
+
+
+def _get(url, key, params=None, headers=None, min_interval=0.4, intentos=3):
+    """GET con turno y reintento. Devuelve la respuesta o None."""
+    for intento in range(intentos):
+        with _TURNO_LOCK:
+            ahora = time.monotonic()
+            espera = max(0.0, _TURNO.get(key, 0.0) + min_interval - ahora)
+            _TURNO[key] = ahora + espera
+        if espera:
+            time.sleep(espera)
+        try:
+            r = requests.get(url, params=params, timeout=TIMEOUT,
+                             headers=headers or {"User-Agent": UA})
+        except requests.RequestException:
+            time.sleep(0.5 * (intento + 1))
+            continue
+        if r.status_code in (429, 500, 502, 503, 504):
+            time.sleep(1.0 * (intento + 1))
+            continue
+        return r
+    return None
+
+
 def _search_rss(query, source):
     host = _NYAA_HOSTS[source]
     params = {"page": "rss", "q": query, "c": "0_0", "f": "0"}
+    r = _get(host + "/", key=source, params=params, min_interval=0.5,
+             headers={"User-Agent": UA, "Accept-Language": "es-ES,es;q=0.9"})
+    if r is None:
+        return []
     try:
-        r = requests.get(host + "/", params=params, timeout=TIMEOUT,
-                         headers={"User-Agent": UA, "Accept-Language": "es-ES,es;q=0.9"})
         r.raise_for_status()
     except requests.RequestException:
         return []
@@ -239,9 +271,10 @@ def parse_apibay(json_text):
 
 
 def search_tpb(query):
+    r = _get(_TPB + "/q.php", key="tpb", params={"q": query, "cat": "0"}, min_interval=0.4)
+    if r is None:
+        return []
     try:
-        r = requests.get(_TPB + "/q.php", params={"q": query, "cat": "0"}, timeout=TIMEOUT,
-                         headers={"User-Agent": UA})
         r.raise_for_status()
         data = r.json()
     except (requests.RequestException, ValueError):

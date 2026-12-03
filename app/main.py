@@ -1,5 +1,6 @@
 """Aplicación web (FastAPI) — bandeja de revisión de descargas para Jellyfin."""
 import asyncio
+import base64
 import json
 import html
 import os
@@ -17,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import catalog, comparator, config, dashboard, db, downloads, duplicates, filemeta, folders, health, identify, jellyfin, organizer, sources, targets, watcher, wishlist
+from . import catalog, comparator, config, dashboard, db, ddl, dota, downloads, duplicates, filemeta, folders, health, identify, jellyfin, organizer, sources, targets, watcher, wishlist
 from .metadata import music as music_meta
 from .metadata import tmdb
 
@@ -30,6 +31,31 @@ app = FastAPI(title="NAS Organizer")
 _LIB_REFRESH_LOCK = threading.Lock()
 _lib_refresh = {"running": False, "last": 0.0, "message": ""}
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
+
+
+@app.middleware("http")
+async def _clave(request: Request, call_next):
+    """Login opcional (Ajustes → Usuario y contraseña).
+
+    Sin contraseña configurada no cambia nada (como siempre). Con contraseña,
+    el navegador la pide una vez y la manda sola; el agente del PC la manda en
+    la cabecera. Antes cualquiera en la red podía mandar descargas.
+    """
+    clave = (config.get("app_pass") or "").strip()
+    if not clave:
+        return await call_next(request)
+    usuario = (config.get("app_user") or "").strip()
+    cabecera = request.headers.get("authorization") or ""
+    if cabecera.lower().startswith("basic "):
+        try:
+            datos = base64.b64decode(cabecera[6:]).decode("utf-8")
+            quien, _, cual = datos.partition(":")
+        except Exception:  # noqa: BLE001 - cabecera rota = sin clave
+            quien = cual = ""
+        if cual == clave and (not usuario or quien == usuario):
+            return await call_next(request)
+    return Response("Necesita contraseña", status_code=401,
+                    headers={"WWW-Authenticate": 'Basic realm="NAS Organizer"'})
 
 TABS = [
     ("movie", "Películas"),
@@ -95,6 +121,7 @@ def _startup():
     comparator.recover_state()
     _start_move_worker()
     watcher.start_background()
+    dota.start_background()
     _refresh_series_lists()
 
 
@@ -1090,7 +1117,7 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
                 item[key] = ficha[key]
         item["source"] = option.get("source") or "elitetorrent"
         item["source_label"] = option.get("source_label") or "EliteTorrent"
-        for key in ("seeds", "peers", "added", "link", "page", "sources"):
+        for key in ("seeds", "peers", "added", "link", "page", "sources", "pack", "covers"):
             if option.get(key) not in (None, "", 0):
                 item[key] = option[key]
         item["adulto"] = bool(option.get("adult")) or downloads.is_adult(
@@ -1105,7 +1132,9 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
         options.sort(key=lambda o: downloads.ADULT_AUDIO_RANK.get(o.get("audio") or "", 3))
     return JSONResponse({"options": options, "queries": found["queries"], "titles": found["titles"],
                          "adulto": adult, "audio_hint": downloads.audio_hint(adult),
-                         "todos": bool(todos)})
+                         "todos": bool(todos),
+                         "por_fuente": found.get("por_fuente") or {},
+                         "mensaje": found.get("mensaje") or ""})
 
 
 @app.post("/descargas/enviar")
@@ -1143,6 +1172,38 @@ def download_list(limit: int = 20):
         item["audio_label"] = downloads.AUDIO_LABEL.get(item.get("audio") or "", "")
         rows.append(item)
     return JSONResponse({"downloads": rows})
+
+
+@app.post("/descargas/lote")
+def download_batch(tmdb_id: int = Form(0), season: int = Form(0), episodes: str = Form("")):
+    """Baja de una vez lo que falta de una temporada (o de la serie entera).
+
+    Capítulo por capítulo se pedía a mano; con temporadas de 20 huecos eso no se
+    hace. Manda a la vez los que tienen opciones y dice cuáles no (y por qué).
+    """
+    if not tmdb_id:
+        return JSONResponse({"ok": False, "mensaje": "Falta la serie.",
+                             "enviados": [], "sin_opciones": [], "ya": []})
+    lista = [int(x.strip()) for x in (episodes or "").split(",") if x.strip().isdigit()]
+    return JSONResponse(downloads.lote(tmdb_id, season or None, lista or None))
+
+
+@app.post("/descargas/enlace")
+def download_by_link(link: str = Form(""), name: str = Form("")):
+    """Pegar un enlace a mano: imán, .torrent o un archivo directo (http)."""
+    return JSONResponse(downloads.send_link(link, name))
+
+
+@app.get("/dota")
+def dota_state():
+    """¿Hay partida? (lo muestra Descargas y lo consulta el agente del PC)."""
+    return JSONResponse(dota.state())
+
+
+@app.post("/dota")
+def dota_report(playing: int = Form(0)):
+    """El PC avisa cada 20-30 s si `dota2.exe` está abierto (ver pc_auditor)."""
+    return JSONResponse(dota.report(bool(playing)))
 
 
 @app.get("/catalog/series", response_class=HTMLResponse)
@@ -1532,6 +1593,10 @@ def downloads_qb():
     data = downloads.qb_list()
     if data.get("ok"):
         data["salud"] = downloads.qb_health()
+    # Dota 2 y las descargas directas van en la misma respuesta: la página
+    # pregunta cada 5 s y no se hacen tres viajes.
+    data["dota"] = dota.state()
+    data["directas"] = ddl.status()
     for item in data.get("items", []):
         item["size_label"] = _size_label(item.get("size"))
         item["done_label"] = _size_label(item.get("done"))
@@ -1546,6 +1611,10 @@ def downloads_qb_action(hashes: str = Form(""), action: str = Form("")):
     """Pausar, reanudar, quitar una descarga o quitar los límites de velocidad."""
     if action == "sinlimite":
         return JSONResponse(downloads.qb_no_limit())
+    if action == "nocola":
+        return JSONResponse(downloads.qb_no_queue())
+    if action == "trackers":
+        return JSONResponse(downloads.qb_fix_trackers(hashes))
     return JSONResponse(downloads.qb_action(hashes, action))
 
 
@@ -1688,6 +1757,12 @@ def settings_save(
     qb_url: str = Form(""), qb_user: str = Form(""), qb_pass: str = Form(""),
     descarga_calidad: str = Form("1080P"), descarga_adulto: str = Form(""),
     descarga_fuentes: str = Form("elitetorrent,nyaa,sukebei,tpb"),
+    descarga_max_gb: str = Form("0"), descarga_min_semillas: str = Form("0"),
+    descarga_basura: str = Form("sample,trailer,muestra,teaser"),
+    descarga_lote: str = Form("3"), descarga_reintento_dias: str = Form("7"),
+    descarga_dota: str = Form(""),
+    prowlarr_url: str = Form(""), prowlarr_key: str = Form(""),
+    app_user: str = Form(""), app_pass: str = Form(""),
 ):
     for key, val in {
         "downloads_dir": downloads_dir, "library_roots": library_roots,
@@ -1704,6 +1779,12 @@ def settings_save(
         "qb_url": qb_url, "qb_user": qb_user, "qb_pass": qb_pass,
         "descarga_calidad": descarga_calidad, "descarga_adulto": descarga_adulto,
         "descarga_fuentes": descarga_fuentes,
+        "descarga_max_gb": descarga_max_gb, "descarga_min_semillas": descarga_min_semillas,
+        "descarga_basura": descarga_basura, "descarga_lote": descarga_lote,
+        "descarga_reintento_dias": descarga_reintento_dias,
+        "descarga_dota": "true" if descarga_dota else "false",
+        "prowlarr_url": prowlarr_url, "prowlarr_key": prowlarr_key,
+        "app_user": app_user, "app_pass": app_pass,
     }.items():
         config.set(key, val.strip())
     # Al guardar (p.ej. tras poner la API key) reintentamos identificar lo pendiente.

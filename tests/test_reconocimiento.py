@@ -250,9 +250,13 @@ def casos_descargas(fallos):
         if not ok:
             fallos.append(texto)
 
-    # (a) Consultas: los dos nombres de la serie con el capítulo en formato del sitio.
+    # (a) Consultas: los dos nombres, en las formas que usan los sitios.
+    # Caso real (04-12-2026): la app preguntaba UNA vez «Serie 7x06» y solo con el
+    # título traducido; 4 de 4 series reales dieron 0 opciones. Con «S07E06» y el
+    # título original, las mismas fuentes devolvieron 108 y 22.
     q = downloads.build_queries(["La Teoría del Big Bang", "The Big Bang Theory"], 12, 24)
-    revisa(q == ["La Teoría del Big Bang 12x24", "The Big Bang Theory 12x24"], f"(a) consultas: {q}")
+    revisa("La Teoría del Big Bang 12x24" in q and "The Big Bang Theory S12E24" in q
+           and "The Big Bang Theory 12x24" in q, f"(a) consultas: {q}")
 
     # (b) Orden: latino primero, luego la calidad preferida y lo más liviano.
     opciones = [
@@ -316,6 +320,79 @@ def casos_descargas(fallos):
     faltan = downloads.missing_episodes(555010)
     revisa(faltan == [{"season": 1, "episode": 3}, {"season": 1, "episode": 4}],
            f"(g) capítulos faltantes: {faltan}")
+
+    # (i) Plan por fuente: cada sitio entiende su formato, y se prueba el original.
+    from app import config as _cfg
+    from app import sources as _src
+    plan = downloads.query_plan(["La Teoría del Big Bang", "The Big Bang Theory"], 7, 6,
+                                slugs=["elitetorrent", "tpb", "nyaa"])
+    elite = [q for s, q in plan if s == "elitetorrent"]
+    tpb = [q for s, q in plan if s == "tpb"]
+    revisa("La Teoría del Big Bang 7x06" in elite, f"(i) elite sin 7x06: {elite}")
+    revisa("The Big Bang Theory S07E06" in tpb and "The Big Bang Theory 7x06" in tpb,
+           f"(i) tpb no pide S07E06 ni el título original: {tpb}")
+    revisa("La Teoría del Big Bang Temporada 7" in elite, f"(i) falta el paquete: {elite}")
+    revisa(0 < len(plan) <= 14, f"(i) consultas fuera de presupuesto: {len(plan)}")
+
+    # (j) Paquete de temporada: se reconoce, se etiqueta y no cuela en otra temporada.
+    revisa(downloads._pack_of("The Big Bang Theory 3 Temporada") == 3, "(j) temporada en nombre")
+    revisa(downloads._pack_of("Dark Season 2 1080p") == 2, "(j) season en nombre")
+    revisa(downloads._pack_of("Dark S02 COMPLETE") == 2, "(j) S02 suelto")
+    revisa(downloads.is_pack("El Chavo Primera Y Segunda Temporada DVD"), "(j) completa")
+    otra = {"title": "The Big Bang Theory 3 Temporada", "season": None, "episode": None}
+    downloads._prepare(otra, 7, 6, [(7, 1), (7, 2)])
+    revisa(not downloads._episode_matches(otra, 7, 6),
+           "(j) un paquete de la temporada 3 coló como opción del 7x06")
+    propia = {"title": "The Big Bang Theory 7 Temporada", "season": None, "episode": None}
+    downloads._prepare(propia, 7, 6, [(7, 1), (7, 2), (8, 1)])
+    revisa(downloads._episode_matches(propia, 7, 6) and propia.get("covers") == 2,
+           f"(j) paquete de la temporada: {propia}")
+
+    # (k) Filtros de búsqueda: basura, tope de peso (por capítulo) y semillas.
+    revisa(downloads.junk_search("Big Bang S07E06 sample"), "(k) el sample no se descarta")
+    revisa(not downloads.junk_search("Big Bang S07E06 1080p"), "(k) un capítulo normal se descarta")
+    _cfg.set("descarga_max_gb", "2")
+    _cfg.set("descarga_min_semillas", "5")
+    revisa(downloads.too_big(3 * 1024 ** 3), "(k) el tope de peso no se aplica")
+    revisa(not downloads.too_big(3 * 1024 ** 3, covers=3),
+           "(k) un paquete se mide por capítulo, no entero")
+    revisa(downloads.few_seeds(2) and not downloads.few_seeds(None), "(k) semillas mínimas")
+    _cfg.set("descarga_max_gb", "0")
+    _cfg.set("descarga_min_semillas", "0")
+
+    # (l) Un «no encontré» no se guarda 10 minutos: una fuente caída no envenena
+    # la pantalla (antes, una búsqueda respondió en 0.1 s con el vacío cacheado).
+    clave = ("prueba vacio", ("tpb",))
+    _src._CACHE[clave] = ([], _src.time.monotonic() - 120)
+    revisa(_src._cached(clave) is None, "(l) el vacío sigue cacheado a los 2 minutos")
+    _src._CACHE[clave] = ([{"title": "x", "page": "y"}], _src.time.monotonic() - 120)
+    revisa(_src._cached(clave) is not None, "(l) lo que sí encontró se perdió a los 2 minutos")
+
+    # (m) Cuando no hay nada, se dice quién tiene algo y quién no.
+    revisa("Ninguna" in downloads.por_fuente_message({"The Pirate Bay": 0}),
+           "(m) mensaje sin resultados")
+    revisa("The Pirate Bay 3" in downloads.por_fuente_message({"The Pirate Bay": 3, "Nyaa": 0}),
+           "(m) mensaje con resultados")
+
+    # (n) Lote: busca cada hueco, manda el paquete UNA vez y da la temporada por
+    # cubierta (antes era capítulo por capítulo, a mano).
+    llamadas = []
+    buscar_original, enviar_original = downloads.search_episode, downloads.send
+
+    def falso_buscar(tmdb_id, s, e, extra=""):
+        llamadas.append((s, e))
+        return {"options": [{"title": "Serie Descarga Temporada 1", "season": 1,
+                             "episode": None, "pack": True, "covers": 2, "size": 10,
+                             "seeds": 3, "page": "p" + str(e)}], "mensaje": ""}
+
+    downloads.search_episode = falso_buscar
+    downloads.send = lambda option, **kw: {"ok": True, "mensaje": "Enviado."}
+    try:
+        res = downloads.lote(555010, season=1)
+    finally:
+        downloads.search_episode, downloads.send = buscar_original, enviar_original
+    revisa(len(llamadas) == 2 and len(res["enviados"]) == 1 and res["enviados"][0]["paquete"],
+           f"(n) lote: buscó {llamadas} y mandó {res['enviados']}")
 
     return n
 
@@ -418,6 +495,57 @@ def casos_biblioteca(fallos):
     return n
 
 
+def casos_imanes(fallos):
+    """Lo que se manda a qBittorrent tiene que llevar trackers vivos.
+
+    Caso real (03-12-2026): todo en 0 B/s. El motor estaba bien (bajó 5 MB/s con un imán
+    de prueba); los imanes de EliteTorrent traían la lista de 2009 (publicbt, h33t, pow7…),
+    toda muerta, así que el torrent nunca supo dónde buscar copias.
+    """
+    n = 0
+
+    def revisa(ok, texto):
+        nonlocal n
+        n += 1
+        if not ok:
+            fallos.append(texto)
+
+    viejo = ("magnet:?xt=urn:btih:" + "ab" * 20 + "&dn=Aida" +
+             "&tr=" + "udp%3A%2F%2Ftracker.publicbt.com%3A80%2Fannounce")
+    nuevo = downloads.with_trackers(viejo)
+    revisa("publicbt" in nuevo, "imán: se perdió el tracker original")
+    for vivo in downloads.QB_TRACKERS:
+        revisa("tr=" + vivo.replace("/", "%2F").replace(":", "%3A") in nuevo,
+               f"imán: falta el tracker vivo {vivo}")
+    revisa(downloads.with_trackers(nuevo) == nuevo, "imán: se duplican los trackers al repetir")
+
+    solo_hash = "magnet:?xt=urn:btih:" + "cd" * 20
+    revisa(downloads.with_trackers(solo_hash).count("&tr=") == len(downloads.QB_TRACKERS),
+           "imán: un imán sin trackers tiene que salir con todos")
+    revisa(downloads.with_trackers("https://sitio/x.torrent") == "https://sitio/x.torrent",
+           "imán: un .torrent no se toca (su lista va adentro)")
+    revisa(downloads.with_trackers("") == "", "imán: vacío se queda vacío")
+
+    # Estado de los trackers de un torrent: separa «responde» de «muerto».
+    class Falsa:
+        headers = {"Referer": "http://x"}
+
+        @staticmethod
+        def get(url, timeout=0, params=None):
+            class R:
+                @staticmethod
+                def json():
+                    return [{"url": "** [DHT] **", "status": 2},
+                            {"url": "udp://vivo:1/announce", "status": 2},
+                            {"url": "udp://muerto:2/announce", "status": 4},
+                            {"url": "udp://espera:3/announce", "status": 1}]
+            return R()
+
+    estado = downloads.qb_tracker_state(Falsa(), "ab" * 20)
+    revisa(estado == {"total": 3, "ok": 1, "bad": 1}, f"trackers: contó {estado}")
+    return n
+
+
 def main():
     db.init_db()
     fallos = []
@@ -433,7 +561,8 @@ def main():
         if (got and got["title"]) != esperado:
             fallos.append(f"buscar {buscado!r}: {got}")
     total = (len(NOMBRES) + len(COINCIDENCIAS) + casos_catalogo(fallos) + casos_confirmar(fallos)
-             + casos_descargas(fallos) + casos_biblioteca(fallos) + casos_fuentes(fallos))
+             + casos_descargas(fallos) + casos_biblioteca(fallos) + casos_fuentes(fallos)
+             + casos_imanes(fallos))
     for f in fallos:
         print("FALLA", f)
     print(f"{total - len(fallos)} bien, {len(fallos)} mal")

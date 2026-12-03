@@ -17,6 +17,7 @@ import os
 import re
 import time
 import unicodedata
+import urllib.parse
 
 import requests
 
@@ -45,18 +46,47 @@ def _words(text):
     return [w for w in re.findall(r"[a-z0-9]+", _plain(text)) if w not in _STOP]
 
 
+# Hasta dónde llega el nombre del programa en el título de un lanzamiento.
+# «The.Killer.Nanny.Did.She.Do.It.S01E02» no es «The Nanny»: antes entraba, porque
+# bastaba una palabra en común. Se corta el título en el capítulo, la temporada,
+# el ordinal («8va», «Primera»), el año o la calidad, y se compara el principio.
+_MARCA_PREFIX = re.compile(
+    r"(\bS\d{1,2}[\s._-]*E\d{1,4}\b|\bS\d{1,2}\b|\b\d{1,2}\s*[x\u00d7]\s*\d{1,3}\b"
+    r"|\btemporadas?\b|\bseasons?\b|\bcomplet[ao]s?\b|\bepisodios?\b|\bcapitulos?\b"
+    r"|\b(?:primera|segunda|tercera|cuarta|quinta|sexta|septima|octava|novena|decima)\b"
+    r"|\b\d{1,2}(?:va|ra|da|ta|ma|era|do|to|mo)\b"
+    r"|\b(?:19|20)\d{2}\b"
+    r"|\b(?:2160p|1080p|720p|480p|4k|bluray|blu-ray|web-dl|webrip|hdtv|dvdrip|brrip"
+    r"|microhd|hdrip|cam|ts|dvd)\b)", re.I)
+
+
+def _prefix_words(title):
+    """Palabras del nombre del programa (lo que va antes del capítulo)."""
+    text = title or ""
+    m = _MARCA_PREFIX.search(text)
+    if m:
+        text = text[:m.start()]
+    return set(_words(text))
+
+
 def _same_show(option_title, titles):
-    """¿El resultado es de esta serie? Al menos una palabra con peso coincide."""
-    option_words = set(_words(option_title))
-    checked = False
-    for title in titles:
-        words = [w for w in _words(title) if len(w) >= 4]
-        if not words:
+    """¿El resultado es de esta serie? Se compara el nombre, no una palabra suelta."""
+    prefijo = _prefix_words(option_title)
+    opcion = set(_words(option_title))
+    revisado = False
+    for title in titles or []:
+        palabras = set(_words(title))
+        if not any(len(w) >= 4 for w in palabras):
             continue
-        checked = True
-        if any(w in option_words for w in words):
-            return True
-    return not checked  # sin título de referencia no se descarta nada
+        revisado = True
+        if prefijo:
+            # «The big bang theory – 7×06», «Big Bang 12×24»: todo lo que dice el
+            # principio del nombre pertenece a la serie.
+            if prefijo <= palabras:
+                return True
+        elif palabras & opcion:
+            return True      # sin capítulo ni calidad: se mira a la ligera
+    return not revisado      # sin título de referencia no se descarta nada
 
 
 def _variants(title, loose=False):
@@ -86,26 +116,235 @@ def _variants(title, loose=False):
     return out
 
 
-def build_queries(titles, season=None, episode=None, extra="", loose=False):
-    """Consultas para el buscador del sitio: 'Serie 7x06' con los dos títulos."""
+_FORMAS = ("{n} S{se:02d}E{ep:02d}", "{n} {se}x{ep:02d}", "{n} {se}x{ep}",
+           "{n} Temporada {se}", "{n} Season {se}")
+
+# Cada sitio escribe el capítulo a su manera. Sin esto la app preguntaba «Serie 7x06»
+# a las cuatro fuentes por igual: EliteTorrent y los sitios hispanos lo entienden,
+# pero TPB y Nyaa piden «S07E06». Medido el 04-12-2026: TPB daba 0 para
+# «Supernatural 1x04» y 32 para «Supernatural S01E04». Los números son índices de
+# _FORMAS, en orden de preferencia para cada sitio.
+_DIALECTO = {
+    "elitetorrent": (1, 2, 3, 0),
+    "tpb": (0, 1, 3),
+    "nyaa": (0, 3),
+    "sukebei": (0, 1),
+    "prowlarr": (0, 1, 3),
+}
+_DIALECTO_POR_DEFECTO = (0, 1, 3)
+
+
+def _names_for(titles, source=""):
+    """Nombres a probar, el de este sitio primero.
+
+    EliteTorrent es castellano: primero el título de casa. Los sitios en inglés
+    (TPB, Nyaa, Prowlarr) buscan por el título original. Probar solo el traducido
+    fue la causa de que 4 de 4 series reales dieran 0 opciones el 04-12-2026.
+    """
+    names = []
+    for title in titles or []:
+        title = (title or "").strip()
+        if title and title.lower() not in [n.lower() for n in names]:
+            names.append(title)
+    if not names:
+        return [""]
+    local = names[0]
+    original = names[1] if len(names) > 1 else names[0]
+    if source in ("elitetorrent",) or local == original:
+        return [local, original] if original != local else [local]
+    return [original, local]
+
+
+def _short(name):
+    """Nombre recortado, para el último intento («La Teoría del Big Bang» -> «Teoría»)."""
+    words = [w for w in re.split(r"[\s:]+", (name or "").strip()) if w]
+    while words and _plain(words[0]) in ("la", "el", "los", "las", "the", "a", "uno", "una"):
+        words.pop(0)
+    return " ".join(words) or (name or "")
+
+
+def _short_names(name):
+    """Segundo intento: «El Chavo del Ocho» -> «El Chavo» y «Chavo del Ocho».
+
+    En los sitios el programa suele estar con el nombre corto; el largo no aparece.
+    """
     out = []
-    tail = ""
-    if season is not None and episode is not None:
-        tail = f" {int(season)}x{int(episode):02d}"
-    extra_variants = {v.lower() for v in _variants(extra)} if extra else set()
+    palabras = [w for w in re.split(r"[\s:]+", (name or "").strip()) if w]
+    # Primero el nombre corto tal cual («El Chavo»): es como está en los sitios.
+    for candidato in (" ".join(palabras[:2]), _short(name), " ".join(palabras[:3])):
+        candidato = (candidato or "").strip()
+        if candidato and candidato.lower() not in [o.lower() for o in out]:
+            out.append(candidato)
+    return out or [name or ""]
+
+
+def build_queries(titles, season=None, episode=None, extra="", loose=False):
+    """Todas las formas del nombre para un capítulo (sin mirar la fuente).
+
+    'La Teoría del Big Bang' + 'The Big Bang Theory', T12E24 ->
+      ['… S12E24', '… 12x24', '… Temporada 12'] para cada nombre.
+    """
+    names = ([extra] if extra else []) + list(titles or [])
     expanded = []
-    for title in ([extra] if extra else []) + list(titles):
+    for title in names:
         for variant in _variants(title, loose):
             if variant.lower() not in [v.lower() for v in expanded]:
                 expanded.append(variant)
-    for title in expanded[:6]:
-        # si el nombre escrito a mano ya trae "1x03", no se repite
-        add_tail = "" if (title.lower() in extra_variants
-                           and re.search(r"\d{1,2}\s*[x×]\s*\d{1,3}", title)) else tail
-        query = (title + add_tail).strip()
-        if query.lower() not in [q.lower() for q in out]:
-            out.append(query)
-    return out
+    out = []
+    for title in expanded[:4]:
+        if season is not None and episode is not None:
+            for forma in _FORMAS[:3]:
+                out.append(forma.format(n=title, se=int(season), ep=int(episode)))
+        else:
+            out.append(title)
+    # el paquete de la temporada: a veces es la única copia que existe
+    if season is not None and expanded:
+        out.append(_FORMAS[3].format(n=expanded[0], se=int(season), ep=0))
+    unicas = []
+    for query in out:
+        if query and query.lower() not in [q.lower() for q in unicas]:
+            unicas.append(query)
+    return unicas
+
+
+def query_plan(titles, season=None, episode=None, extra="", loose=False, slugs=None):
+    """Plan de búsqueda: (fuente, consulta) por clase, no una consulta para todos.
+
+    Presupuesto corto a propósito: 2-5 consultas por fuente, todas en paralelo.
+    `loose` es el segundo intento (cuando no hubo nada): nombres cortos.
+    """
+    from . import sources as _sources
+    slugs = list(slugs or _sources.enabled_sources())
+    plan = []
+    for slug in slugs:
+        formas = _DIALECTO.get(slug, _DIALECTO_POR_DEFECTO)
+        names = _names_for(titles, slug)
+        if extra:
+            names = [extra.strip()] + [n for n in names if n.lower() != extra.strip().lower()]
+        if season is not None and episode is not None:
+            se, ep = int(season), int(episode)
+            if loose:
+                cortos = _short_names(names[0])[:2]
+                for corto in cortos:
+                    plan.append((slug, _FORMAS[formas[0]].format(n=corto, se=se, ep=ep)))
+                # también el paquete de la temporada con el nombre corto: hay series
+                # viejas (El Chavo) que solo están como «Primera Y Segunda Temporada».
+                plan.append((slug, _FORMAS[3].format(n=cortos[0], se=se, ep=0)))
+                continue
+            primera = _FORMAS[formas[0]]
+            for name in names[:2]:
+                plan.append((slug, primera.format(n=name, se=se, ep=ep)))
+            for idx in formas[1:]:
+                plan.append((slug, _FORMAS[idx].format(n=names[0], se=se, ep=ep)))
+        else:
+            # película o búsqueda libre: el nombre; si hay 2 nombres, los dos
+            for name in names[:(1 if loose else 2)]:
+                plan.append((slug, name))
+    return plan
+
+
+_ORDINALES = {"primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4, "quinta": 5,
+              "sexta": 6, "septima": 7, "octava": 8, "novena": 9, "decima": 10,
+              "onceava": 11, "doceava": 12}
+
+
+def _pack_seasons(title):
+    """Temporadas que trae un paquete, en orden («Temporada 3», «S03», «8va»…).
+
+    Un paquete sí sirve para llenar huecos, pero hay que saber de qué temporada
+    es: «The Big Bang Theory 3 Temporada» no es una opción para el 7x06 (antes
+    entraba, porque cualquier nombre sin número se daba por bueno). Y hay
+    paquetes de varias: «El Chavo Primera Y Segunda Temporada» trae las dos.
+    """
+    text = _plain(title)
+    encontradas = set()
+
+    def suma(grupo):
+        for n in re.findall(r"\d{1,2}", grupo or ""):
+            valor = int(n)
+            if 0 < valor <= 30:
+                encontradas.add(valor)
+
+    # «temporadas 2 y 3», «temporadas 1 a 4»
+    for m in re.finditer(r"\btemporadas?\s*(?:completas?\s*)?"
+                          r"(\d{1,2}(?:\s*(?:y|e|,|/|a|al|-|\u2013)\s*\d{1,2})*)", text):
+        grupo = m.group(1)
+        if re.search(r"(?:\ba\b|al|-|\u2013)", grupo):
+            numeros = [int(n) for n in re.findall(r"\d{1,2}", grupo)]
+            if len(numeros) == 2 and 0 < numeros[0] <= numeros[1] <= 30:
+                encontradas.update(range(numeros[0], numeros[1] + 1))
+            else:
+                suma(grupo)
+        else:
+            suma(grupo)
+    # «3 temporada», «8va temporada», «1 y 2 temporada»
+    for m in re.finditer(r"\b(\d{1,2}(?:\s*(?:y|e|,)\s*\d{1,2})*)\s*"
+                          r"(?:va|ra|da|ta|ma|era|do|to|mo|o|a)?\s*temporadas?\b", text):
+        suma(m.group(1))
+    # «season 3», «S03 COMPLETE»
+    for m in re.finditer(r"\bseasons?\s*(\d{1,2})\b", text):
+        suma(m.group(1))
+    for m in re.finditer(r"\b(\d{1,2})\s*seasons?\b", text):
+        suma(m.group(1))
+    for m in re.finditer(r"\bs(\d{1,2})\b(?![\s._-]*e\d)", text):
+        suma(m.group(1))
+    # ordinales: «Primera Y Segunda Temporada» trae las dos, no solo la última
+    if re.search(r"\btemporadas?\b|\bseasons?\b", text):
+        for m in re.finditer(r"\b(" + "|".join(_ORDINALES) + r")\b", text):
+            encontradas.add(_ORDINALES[m.group(1)])
+    return sorted(encontradas)
+
+
+def _pack_of(title):
+    """Temporada de un paquete cuando trae UNA (si trae varias, None)."""
+    temporadas = _pack_seasons(title)
+    return temporadas[0] if len(temporadas) == 1 else None
+
+
+def is_pack(title):
+    """¿Es toda una temporada (o la serie entera) en un solo archivo?"""
+    text = title or ""
+    # «Temporada» a secas también es paquete: «El Chavo Primera Y Segunda Temporada
+    # DVD» no trae número y aun así es toda la serie en un archivo.
+    if re.search(r"\b(completas?|completos?|batch|pack|temporadas?|seasons?)\b", text, re.I):
+        return True
+    return _pack_of(text) is not None
+
+
+def _junk_words():
+    raw = config.get("descarga_basura") or "sample,trailer,muestra,teaser"
+    return [w.strip() for w in _plain(raw).split(",") if w.strip()]
+
+
+def _number_setting(key):
+    """Ajuste numérico tolerante (coma o punto, vacío = 0)."""
+    raw = str(config.get(key) or "").replace(",", ".").strip()
+    try:
+        return float(raw) if raw else 0.0
+    except ValueError:
+        return 0.0
+
+
+def junk_search(title):
+    """Basura suelta (un sample, un trailer): no es el capítulo."""
+    low = _plain(title)
+    return any(word in low for word in _junk_words())
+
+
+def too_big(size, covers=1):
+    """¿Pasa el tope de peso? El tope es POR CAPÍTULO: un paquete es más grande."""
+    max_gb = _number_setting("descarga_max_gb")
+    if not max_gb or not size:
+        return False
+    return (int(size) / 1024 ** 3) / max(1, int(covers or 1)) > max_gb
+
+
+def few_seeds(seeds):
+    """¿Tiene menos semillas de las pedidas? (sin dato = se deja pasar)"""
+    minimo = int(_number_setting("descarga_min_semillas"))
+    if not minimo or seeds is None:
+        return False
+    return int(seeds) < minimo
 
 
 def adult_words():
@@ -142,6 +381,9 @@ def order(options, audio_pref=None, adult=False):
         return (
             ranks.get(audio, 3),
             AUDIO_RANK.get(audio_pref, -1) if audio_pref else 0,
+            # El capítulo exacto va antes que el paquete de la temporada: el paquete
+            # trae lo que falta, pero también 20 capítulos que ya tienes.
+            1 if option.get("pack") else 0,
             0 if want_quality and quality == want_quality else 1,
             QUALITY_RANK.get(quality, 11),
             # Una opción sin semillas no baja nunca: la salud pesa más que el peso.
@@ -185,57 +427,154 @@ def dedupe(options):
 
 
 def _episode_matches(option, season, episode):
-    """Solo el capítulo pedido (si el título trae temporada y capítulo)."""
+    """¿Esta opción sirve para ESTE capítulo (o para llenar su temporada)?"""
+    if option.get("pack"):
+        temporadas = option.get("seasons") or []
+        if temporadas:
+            return int(season) in temporadas
+        return option.get("season") in (None, int(season))
     if option.get("season") is None or option.get("episode") is None:
-        return True  # paquete de temporada o nombre sin numerar: se deja ver
+        return True  # nombre sin numerar: puede ser el capítulo
     return int(option["season"]) == int(season) and int(option["episode"]) == int(episode)
 
 
+def _prepare(option, season, episode, huecos=()):
+    """Lee el nombre del resultado: ¿paquete? ¿de qué temporada? ¿cuántos huecos cubre?"""
+    title = option.get("title") or ""
+    if is_pack(title):
+        option["pack"] = True
+        temporadas = _pack_seasons(title)
+        if temporadas:
+            option["seasons"] = temporadas
+        if option.get("season") is None and len(temporadas) == 1:
+            option["season"] = temporadas[0]
+    if option.get("pack"):
+        huecos = list(huecos or ())
+        temporadas = option.get("seasons") or ([option["season"]] if option.get("season") else [])
+        if temporadas:
+            option["covers"] = sum(1 for s, _e in huecos if s in temporadas)
+        else:
+            option["covers"] = len(huecos)          # la serie entera
+    return option
+
+
+def _select(crudas, titles, season, episode, huecos=()):
+    """Deja lo que de verdad sirve: este capítulo o un paquete de su temporada."""
+    out, seen = [], set()
+    for option in crudas:
+        if option.get("kind") not in ("series", "any"):
+            continue
+        page = option.get("page") or option.get("link")
+        if not page or page in seen:
+            continue
+        title = option.get("title") or ""
+        if junk_search(title) or not _same_show(title, titles):
+            continue
+        seen.add(page)
+        _prepare(option, season, episode, huecos)
+        if not _episode_matches(option, season, episode):
+            continue
+        if option.get("pack") and not option.get("covers"):
+            continue        # paquete de una temporada que ya está completa: no llena nada
+        if too_big(option.get("size"), option.get("covers") or 1):
+            continue
+        if few_seeds(option.get("seeds")):
+            continue
+        out.append(option)
+    return out
+
+
+def por_fuente_message(por_fuente):
+    """Quién tiene algo y quién no, en vez de un «no encontré» mudo."""
+    if not por_fuente:
+        return "No hay ninguna fuente encendida (Ajustes → Descargas)."
+    con = [f"{k} {n}" for k, n in por_fuente.items() if n]
+    sin = [k for k, n in por_fuente.items() if not n]
+    if not con:
+        return "Ninguna lo tiene: " + ", ".join(sorted(sin)) + "."
+    texto = "Encontraron algo (" + ", ".join(sorted(con)) + ") pero ninguna copia es ese capítulo."
+    if sin:
+        texto += " No tienen nada: " + ", ".join(sorted(sin)) + "."
+    return texto
+
+
+_TITLE_REFRESH = {}       # tmdb_id -> último intento de traer el título original
+
+
+def series_titles(tmdb_id):
+    """Nombres de la serie (el de casa y el original).
+
+    La caché de TMDB de series viejas se guardó sin `original_title`, así que el
+    buscador solo probaba el nombre traducido y las fuentes en inglés devolvían
+    nada. Aquí, si falta, se pide la ficha una vez cada 6 h y se reintenta.
+    """
+    titles = [t for t in (catalog.series_titles(tmdb_id) or []) if (t or "").strip()]
+    if len(titles) >= 2 or not tmdb_id:
+        return titles
+    ahora = time.time()
+    if ahora - _TITLE_REFRESH.get(tmdb_id, 0) > 6 * 3600:
+        _TITLE_REFRESH[tmdb_id] = ahora
+        try:
+            if catalog.tmdb.configured() and catalog.fetch_series_detail(tmdb_id):
+                titles = [t for t in (catalog.series_titles(tmdb_id) or []) if (t or "").strip()]
+        except Exception:  # noqa: BLE001 - sin red se sigue con lo que haya
+            pass
+    return titles
+
+
 def search_episode(tmdb_id, season, episode, extra=""):
-    """Opciones para un capítulo concreto, ordenadas y sin repetir."""
-    titles = catalog.series_titles(tmdb_id) or [""]
-    queries = build_queries(titles, season, episode, extra)
-    seen, options = set(), []
-    for query in queries:
-        for option in sources.search(query):
-            if option.get("kind") != "series" or not option.get("page"):
-                continue
-            if option["page"] in seen:
-                continue
-            seen.add(option["page"])
-            if not _episode_matches(option, season, episode):
-                continue
-            if not _same_show(option.get("title"), titles):
-                continue
-            options.append(option)
-    adult = is_adult(*titles, extra) or any(o.get("adult") for o in options)
+    """Opciones para un capítulo concreto: consultas por fuente, filtros y orden."""
+    titles = series_titles(tmdb_id) or [""]
+    if extra and extra.strip():
+        titles = [extra.strip()] + [t for t in titles if t.lower() != extra.strip().lower()]
+    huecos = [(e["season"], e["episode"]) for e in missing_episodes(tmdb_id)]
+    plan = query_plan(titles, season, episode)
+    crudas, por_fuente = sources.search_plan(plan)
+    options = _select(crudas, titles, season, episode, huecos)
+    if not options:
+        # Segundo intento con el nombre corto. Antes esto no existía y la
+        # pantalla decía «no encontré» aunque el sitio sí tuviera la serie.
+        plan2 = query_plan(titles, season, episode, loose=True)
+        crudas2, extra_stats = sources.search_plan(plan2)
+        for label, n in extra_stats.items():
+            por_fuente[label] = por_fuente.get(label, 0) + n
+        options = _select(crudas2, titles, season, episode, huecos)
+        plan = plan + plan2
+    adult = is_adult(*titles) or any(o.get("adult") for o in options)
     options = order(dedupe(options), adult=adult)
-    return {"titles": titles, "queries": queries, "options": options,
-            "adulto": adult, "audio_hint": audio_hint(adult)}
+    return {"titles": titles, "queries": [q for _s, q in plan], "options": options,
+            "adulto": adult, "audio_hint": audio_hint(adult),
+            "por_fuente": por_fuente, "mensaje": por_fuente_message(por_fuente)}
 
 
 def search_movie(title, year=None, extra="", kinds=("movie",)):
     """Opciones para una película (título y, si se sabe, año)."""
     titles = [title] if title else []
-    queries = build_queries(titles, extra=extra, loose=len(kinds) > 1)
-    if year:
-        queries = [f"{title} {year}" for title in titles[:1]] + queries
+    plan = query_plan(titles, extra=extra, loose=len(kinds) > 1)
+    if year and title:
+        plan = [(slug, f"{title} {int(year)}") for slug in sources.enabled_sources()] + plan
+    crudas, por_fuente = sources.search_plan(plan)
     seen, options = set(), []
-    for query in queries:
-        for option in sources.search(query):
-            if option.get("kind") not in kinds or not option.get("page"):
-                continue
-            if option["page"] in seen or not _same_show(option.get("title"), titles):
-                continue
-            seen.add(option["page"])
-            # cuantas más palabras del título traiga, más arriba va
-            option["score"] = len(set(_words(option.get("title"))) & set(_words(title)))
-            options.append(option)
+    for option in crudas:
+        if option.get("kind") not in kinds or not option.get("page"):
+            continue
+        page = option["page"]
+        if page in seen or not _same_show(option.get("title"), titles):
+            continue
+        if junk_search(option.get("title")) or too_big(option.get("size")):
+            continue
+        if few_seeds(option.get("seeds")):
+            continue
+        seen.add(page)
+        # cuantas más palabras del título traiga, más arriba va
+        option["score"] = len(set(_words(option.get("title"))) & set(_words(title)))
+        options.append(option)
     adult = is_adult(title, extra) or any(o.get("adult") for o in options)
     options = order(dedupe(options), adult=adult)
     options.sort(key=lambda o: -int(o.get("score") or 0))
-    return {"titles": titles, "queries": queries, "options": options,
-            "adulto": adult, "audio_hint": audio_hint(adult)}
+    return {"titles": titles, "queries": [q for _s, q in plan], "options": options,
+            "adulto": adult, "audio_hint": audio_hint(adult),
+            "por_fuente": por_fuente, "mensaje": por_fuente_message(por_fuente)}
 
 
 def search_anything(text, kinds=("movie", "series")):
@@ -272,6 +611,136 @@ def missing_episodes(tmdb_id):
             out.append({"season": season.get("season_number"), "episode": ep.get("number")})
     out.sort(key=lambda e: (e["season"] or 0, e["episode"] or 0))
     return out
+
+
+# ---------------------------------------------------------------- lote (Fase B)
+def _reintento_dias():
+    try:
+        return max(0, int(_number_setting("descarga_reintento_dias")))
+    except (TypeError, ValueError):
+        return 7
+
+
+def lote(tmdb_id, season=None, episodes=None, max_at_once=None):
+    """Baja los capítulos que faltan, de a varios, sin repetir lo que ya va.
+
+    - No vuelve a mandar un capítulo que ya está enviado o bajando.
+    - No repite un «no lo encontré» hasta que pasen los días de reintento.
+    - Si lo que hay es un paquete de la temporada, lo manda UNA vez y da por
+      cubiertos los capítulos de esa temporada (no manda el paquete 6 veces).
+    Devuelve el resumen para decirlo en pantalla, capítulo por capítulo.
+    """
+    season = int(season) if season not in (None, "", "0", 0) else None
+    wanted = [(season, int(e)) for e in (episodes or [])] if season and episodes else None
+    if not wanted:
+        wanted = [(e["season"], e["episode"]) for e in missing_episodes(tmdb_id)]
+        if season:
+            wanted = [(s, e) for s, e in wanted if s == season]
+    if not wanted:
+        return {"ok": False, "mensaje": "No queda nada por bajar en esa temporada.",
+                "enviados": [], "sin_opciones": [], "ya": []}
+    dias = _reintento_dias()
+    a_buscar, ya, cubiertos = [], [], {}
+    for s, e in wanted:
+        if (s, e) in cubiertos:
+            continue
+        row = db.download_in_flight(tmdb_id, s, e)
+        if row:
+            ya.append({"season": s, "episode": e, "title": row["title"]})
+            continue
+        if dias and db.download_not_found(tmdb_id, s, e, dias):
+            ya.append({"season": s, "episode": e, "title": "no encontrado hace poco"})
+            continue
+        a_buscar.append((s, e))
+    enviados, sin_opciones = [], []
+    if a_buscar:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def buscar(par):
+            return par, search_episode(tmdb_id, par[0], par[1])
+
+        with ThreadPoolExecutor(max_workers=len(a_buscar)) as pool:
+            resultados = list(pool.map(buscar, a_buscar))
+        for (s, e), found in resultados:
+            if (s, e) in cubiertos:
+                continue      # ya lo trae el paquete que se mandó un momento antes
+            opciones = found.get("options") or []
+            if not opciones:
+                sin_opciones.append({"season": s, "episode": e, "mensaje": found.get("mensaje")})
+                try:
+                    db.add_download(kind="series", tmdb_id=tmdb_id, season=s, episode=e,
+                                    status="sin_opciones", message=found.get("mensaje"))
+                except Exception:  # noqa: BLE001 - el resumen ya lo dice
+                    pass
+                continue
+            opcion = opciones[0]
+            result = send(opcion, kind="series", tmdb_id=tmdb_id, season=s, episode=e)
+            item = {"season": s, "episode": e, "title": opcion.get("title"),
+                    "quality": opcion.get("quality"), "audio": opcion.get("audio"),
+                    "paquete": bool(opcion.get("pack")), "cubre": opcion.get("covers") or 0,
+                    "ok": bool(result.get("ok")), "mensaje": result.get("mensaje")}
+            enviados.append(item)
+            if result.get("ok") and opcion.get("pack") and opcion.get("season"):
+                for os_, oe in wanted:
+                    if os_ == opcion["season"]:
+                        cubiertos[(os_, oe)] = True
+    buenos = [x for x in enviados if x["ok"]]
+    if buenos or ya:
+        partes = []
+        if buenos:
+            partes.append(f"{len(buenos)} capítulo(s) a descargar")
+        if ya:
+            partes.append(f"{len(ya)} ya iban o se buscaron hace poco")
+        if sin_opciones:
+            partes.append(f"{len(sin_opciones)} sin opciones")
+        mensaje = ", ".join(partes) + "."
+    else:
+        mensaje = (sin_opciones[0].get("mensaje") if sin_opciones
+                   else "No había nada que mandar.")
+    return {"ok": bool(buenos), "mensaje": mensaje, "enviados": enviados,
+            "sin_opciones": sin_opciones, "ya": ya}
+
+
+# ---------------------------------------------------------------- enlace a mano
+_DIRECTO = (".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".zip", ".rar",
+            ".7z", ".srt", ".ass", ".ssa", ".mp3", ".flac")
+
+
+def send_link(link, name=""):
+    """Pegar un enlace a mano: imán, .torrent o un archivo directo (http/https).
+
+    Es la salida cuando el archivo no está en ningún buscador: se pega el enlace
+    y la app lo baja como todo lo demás (aparece en Descargas y en la bandeja).
+    """
+    link = (link or "").strip()
+    if not link:
+        return {"ok": False, "mensaje": "Pega un enlace (imán, .torrent o http)."}
+    motor = (config.get("descarga_motor") or "carpeta").strip().lower()
+    bajo = link.lower().split("?")[0]
+    nombre = (name or "").strip() or urllib.parse.unquote(link.rsplit("/", 1)[-1])[:90]
+    if link.startswith("magnet:"):
+        result = (send_qbittorrent(with_trackers(link), nombre) if motor == "qbittorrent"
+                  else send_crawljob(link, nombre))
+    elif bajo.endswith(".torrent") or bajo.endswith("/download") or "s.php" in link:
+        result = (send_qbittorrent(link, nombre) if motor == "qbittorrent"
+                  else send_crawljob(link, nombre))
+    elif link.startswith(("http://", "https://")):
+        if motor == "qbittorrent":
+            result = send_qbittorrent(link, nombre)
+        else:
+            from . import ddl      # descarga directa: no pide JDownloader
+            result = ddl.add(link, nombre)
+    elif link.lower().startswith("xt=urn:btih:"):
+        result = send_link("magnet:?" + link, nombre)
+    else:
+        return {"ok": False, "mensaje": "Ese enlace no es imán, .torrent ni http."}
+    try:
+        db.add_download(kind="link", title=nombre, link=link,
+                        page=None, status="enviado" if result.get("ok") else "error",
+                        message=result.get("mensaje"))
+    except Exception:  # noqa: BLE001 - si falla el registro, el envío ya se hizo
+        pass
+    return result
 
 
 # ---------------------------------------------------------------- enviar
@@ -390,12 +859,46 @@ def _qb_session():
     return None, f"qBittorrent rechazó el usuario o la contraseña ({detalle})."
 
 
+# Trackers públicos abiertos. Los sitios viejos ponen en sus imanes la lista de 2009
+# (publicbt, exodus.h33t, pow7, bittorrent.am…), que hoy está toda muerta: sin un tracker
+# vivo, el imán solo encuentra gente por DHT y el «0 semillas» se queda para siempre.
+# Se probó desde el NAS el 03-12-2026: exodus.desync respondió; el resto es la lista
+# abierta de siempre y se puede ampliar aquí sin tocar nada más.
+QB_TRACKERS = (
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.stealth.si:80/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "udp://exodus.desync.com:6969/announce",
+    "udp://tracker.dler.org:6969/announce",
+    "udp://open.demonii.com:1337/announce",
+    "udp://explodie.org:6969/announce",
+    "udp://tracker.tiny-vps.com:6969/announce",
+)
+
+
+def with_trackers(link, trackers=None):
+    """Pone los trackers vivos en un imán. A un .torrent no: su lista va adentro."""
+    link = (link or "").strip()
+    if not link.startswith("magnet:?"):
+        return link
+    extra = [t for t in (trackers or QB_TRACKERS)
+             if "tr=" + urllib.parse.quote(t, safe="") not in link]
+    return link + "".join("&tr=" + urllib.parse.quote(t, safe="") for t in extra)
+
+
 def _qb_prefs(session):
-    """Que qBittorrent deje de sembrar al terminar: la app mueve el archivo a la biblioteca."""
+    """Dos ajustes que la app necesita de qBittorrent.
+
+    - `max_ratio=0`: no sembrar al terminar (la app mueve el archivo a la biblioteca).
+    - `queueing_enabled=false`: sin tope de descargas a la vez. Con el tope (venía en 3),
+      un torrent sin semillas ocupa su turno para siempre y todo lo demás se queda «en
+      cola» aunque no haya nada bajando: eso fue lo que dejó la pantalla en 0 B/s.
+    """
     try:
         session.post(session.headers["Referer"] + "/api/v2/app/setPreferences", timeout=10,
                      data={"json": json.dumps({"max_ratio_enabled": True, "max_ratio": 0.0,
-                                                "max_ratio_act": 0})})
+                                                "max_ratio_act": 0,
+                                                "queueing_enabled": False})})
     except requests.RequestException:
         pass
 
@@ -407,7 +910,7 @@ def send_qbittorrent(link, name=None, category="nas-organizer"):
     _qb_prefs(session)
     try:
         r = session.post(session.headers["Referer"] + "/api/v2/torrents/add", timeout=20, data={
-            "urls": link,
+            "urls": with_trackers(link),
             "savepath": config.get("downloads_dir") or "",
             "category": category,
             "autoTMM": "false",
@@ -436,6 +939,27 @@ _QB_STATE = {
 }
 
 
+def qb_tracker_state(session, info_hash):
+    """Cuántos trackers de ESTE torrent responden.
+
+    Distingue dos cosas que se arreglan distinto: «nadie tiene el archivo» (enjambre
+    vacío) y «la lista de trackers del sitio está muerta» (nadie le dice a qBittorrent
+    dónde buscar). Sin esto las dos se ven igual: 0.0 % y 0 semillas.
+    """
+    base = session.headers["Referer"]
+    try:
+        lista = session.get(base + "/api/v2/torrents/trackers", timeout=10,
+                            params={"hash": info_hash}).json()
+    except (requests.RequestException, ValueError):
+        return None
+    reales = [t for t in lista if not str(t.get("url") or "").startswith("**")]
+    return {
+        "total": len(reales),
+        "ok": sum(1 for t in reales if t.get("status") in (2, 3)),
+        "bad": sum(1 for t in reales if t.get("status") == 4),
+    }
+
+
 def qb_list(category="nas-organizer"):
     """Lo que esta bajando (y lo recien terminado) segun qBittorrent."""
     session, error = _qb_session()
@@ -449,10 +973,11 @@ def qb_list(category="nas-organizer"):
     except (requests.RequestException, ValueError) as exc:
         return {"ok": False, "mensaje": f"No pude leer las descargas: {exc}", "items": []}
     items = []
+    mirar_trackers = 5   # pocas consultas por vuelta: la página pregunta cada 5 s
     for t in data if isinstance(data, list) else []:
         progress = float(t.get("progress") or 0)
         size = int(t.get("size") or 0)
-        items.append({
+        item = {
             "hash": t.get("hash"),
             "name": t.get("name") or "",
             "progress": round(progress * 100, 1),
@@ -464,7 +989,16 @@ def qb_list(category="nas-organizer"):
             "state_label": _QB_STATE.get(t.get("state") or "", t.get("state") or ""),
             "seeds": int(t.get("num_seeds") or 0),
             "peers": int(t.get("num_leechs") or 0),
-        })
+            # lo que dice el enjambre (los trackers), no solo lo que ya conectó:
+            "swarm": int(t.get("num_complete") or 0),
+            "swarm_peers": int(t.get("num_incomplete") or 0),
+        }
+        # Parado y sin avanzar: se mira si sus trackers responden (es la diferencia
+        # entre «nadie lo tiene» y «la lista del sitio está muerta»).
+        if mirar_trackers and not item["speed"] and item["progress"] < 100:
+            mirar_trackers -= 1
+            item["trackers"] = qb_tracker_state(session, item["hash"])
+        items.append(item)
     items.sort(key=lambda x: x["progress"])
     return {"ok": True, "mensaje": "", "items": items}
 
@@ -486,6 +1020,9 @@ def qb_health():
             "nodos": int((info or {}).get("dht_nodes") or 0),
             "limite": limite,
             "limite_label": f"{limite / 1048576:.1f} MB/s" if limite > 0 else "",
+            # Con la cola puesta, un torrent sin semillas ocupa su turno para siempre.
+            "cola": bool((prefs or {}).get("queueing_enabled")),
+            "cola_tope": int((prefs or {}).get("max_active_downloads") or 0),
             "mensaje": ""}
 
 
@@ -505,6 +1042,39 @@ def qb_no_limit():
         if int(prefs.get("dl_limit") or 0) <= 0:
             return {"ok": True, "mensaje": "Sin límite de velocidad. Ojo: qBittorrent seguirá sin bajar si el torrent no tiene semillas."}
     return {"ok": False, "mensaje": "No pude quitar el límite."}
+
+
+def qb_fix_trackers(hashes):
+    """Le pone los trackers vivos a torrents que ya están en la lista.
+
+    Arregla lo que ya se mandó con la lista muerta del sitio, sin volver a bajarlo.
+    """
+    session, error = _qb_session()
+    if not session:
+        return {"ok": False, "mensaje": error}
+    base = session.headers["Referer"]
+    try:
+        r = session.post(base + "/api/v2/torrents/addTrackers", timeout=15,
+                         data={"hash": hashes.split("|")[0],
+                               "urls": chr(10).join(QB_TRACKERS)})
+        r.raise_for_status()
+    except requests.RequestException as exc:
+        return {"ok": False, "mensaje": f"qBittorrent no aceptó los trackers: {exc}"}
+    return {"ok": True, "mensaje": ("Trackers agregados (" + str(len(QB_TRACKERS)) +
+                                    "). Dale un minuto para que el torrent hable con ellos.")}
+
+
+def qb_no_queue():
+    """Quita el tope de descargas a la vez (lo que deja todo «en cola»)."""
+    session, error = _qb_session()
+    if not session:
+        return {"ok": False, "mensaje": error}
+    try:
+        session.post(session.headers["Referer"] + "/api/v2/app/setPreferences", timeout=10,
+                     data={"json": json.dumps({"queueing_enabled": False})})
+    except requests.RequestException as exc:
+        return {"ok": False, "mensaje": f"qBittorrent no respondió: {exc}"}
+    return {"ok": True, "mensaje": "Sin cola: ahora bajan todos a la vez."}
 
 
 def qb_action(hashes, action):
@@ -547,8 +1117,11 @@ def send(option, kind="series", tmdb_id=None, season=None, episode=None, link=No
     # los .torrent del sitio traen espacios en el nombre: van codificados
     option["link"] = option["link"].replace(" ", "%20")
     name = option.get("title") or "descarga"
-    if season and episode:
+    if season and episode and not option.get("pack"):
         name = f"{name} T{int(season):02d}E{int(episode):02d}"
+    if option.get("pack"):
+        # el paquete ya trae su temporada en el nombre: no se le agrega un capítulo
+        name = option.get("title") or name
     notes = " · ".join(x for x in (option.get("audio") and AUDIO_LABEL.get(option["audio"]),
                                    option.get("quality"), option.get("page")) if x)
     motor = (config.get("descarga_motor") or "carpeta").strip().lower()

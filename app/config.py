@@ -84,6 +84,29 @@ DEFAULTS = {
     # y The Pirate Bay (estrenos y porno en general).
     "descarga_fuentes": os.environ.get("NAS_DOWNLOAD_SOURCES",
                                         "elitetorrent,nyaa,sukebei,tpb"),
+    # --- Filtros al buscar (Fase A): se aplican igual a todas las fuentes ---
+    # Tope de peso por archivo. 0 = sin tope. Un paquete de temporada que cubre
+    # varios capítulos se deja pasar aunque pese más: se mira por capítulo.
+    "descarga_max_gb": "0",
+    # Semillas mínimas. 0 = se muestran todas (y se marca «sin semillas»).
+    "descarga_min_semillas": "0",
+    # Palabras que descartan un resultado (no son el capítulo: son basura suelta).
+    # OJO: no se reusa `junk_patterns`, que trae «rarbg» (un grupo real de releases).
+    "descarga_basura": "sample,trailer,muestra,teaser",
+    # --- Lote (Fase B): «bajar lo que falta de esta temporada» ---
+    "descarga_lote": "3",          # capítulos a la vez (búsquedas en paralelo)
+    "descarga_reintento_dias": "7",  # cuánto esperar para volver a buscar un «no encontré»
+    # --- Convivencia con Dota 2 (Fase D) ---
+    # El PC avisa cada 20-30 s si dota2.exe está abierto; mientras juegue, los
+    # torrents de la app se pausan y las descargas directas esperan. 60 s sin
+    # aviso de partida = se reanuda.
+    "descarga_dota": "true",
+    # --- Más fuentes (Fase C): Prowlarr, si algún día se instala ---
+    "prowlarr_url": os.environ.get("NAS_PROWLARR_URL", ""),
+    "prowlarr_key": os.environ.get("NAS_PROWLARR_KEY", ""),
+    # --- Login opcional (Fase D). Vacío = sin contraseña, como hasta ahora ---
+    "app_user": "",
+    "app_pass": "",
 }
 
 

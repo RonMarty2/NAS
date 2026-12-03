@@ -59,6 +59,35 @@
         <input type="hidden" name="descarga_fuentes" id="fuentesHidden"
                value="{{ cfg['descarga_fuentes'] }}">
       </label>
+      <label>Tope de peso por capítulo (GB; 0 = sin tope)
+        <input type="text" name="descarga_max_gb" value="{{ cfg['descarga_max_gb'] }}"
+               placeholder="0"></label>
+      <label>Semillas mínimas (0 = mostrar todas; las de 0 semillas se marcan)
+        <input type="text" name="descarga_min_semillas" value="{{ cfg['descarga_min_semillas'] }}"
+               placeholder="0"></label>
+      <label>Palabras que descartan un resultado (no es el capítulo: un sample, un trailer)
+        <input type="text" name="descarga_basura" value="{{ cfg['descarga_basura'] }}"
+               placeholder="sample, trailer, muestra"></label>
+      <label>Lote: capítulos a la vez y días para reintentar un «no lo encontré»
+        <span class="duo">
+          <input type="text" name="descarga_lote" value="{{ cfg['descarga_lote'] }}"
+                 placeholder="3">
+          <input type="text" name="descarga_reintento_dias"
+                 value="{{ cfg['descarga_reintento_dias'] }}" placeholder="7">
+        </span></label>
+      <label class="fuente"><input type="checkbox" name="descarga_dota" value="true"
+        {{ 'checked' if cfg['descarga_dota'] not in ('0', 'false', 'no', 'off') else '' }}>
+        Dota 2 primero: pausar los torrents mientras juegas (60 s de gracia al cerrar)</label>
+      <label>Prowlarr (opcional) — dirección y API key; si está, suma sus indexadores
+        <input type="text" name="prowlarr_url" value="{{ cfg['prowlarr_url'] }}"
+               placeholder="http://192.168.100.178:9696">
+        <input type="password" name="prowlarr_key" value="{{ cfg['prowlarr_key'] }}"
+               placeholder="API key"></label>
+      <label>Contraseña de la app (vacío = sin contraseña, como hasta ahora)
+        <input type="text" name="app_user" value="{{ cfg['app_user'] }}" placeholder="usuario">
+        <input type="password" name="app_pass" value="{{ cfg['app_pass'] }}"
+               placeholder="contraseña"></label>
+      <style>.duo { display: flex; gap: 8px; }</style>
       <p class="meta">En el resto, el idioma no se pregunta: sale <strong>Latino primero</strong>,
         luego Castellano y al final subtitulado. En porno/hentai, si el nombre trae alguna de
         esas palabras, sale <strong>subtitulado primero</strong> y cualquier idioma vale. Tú eliges

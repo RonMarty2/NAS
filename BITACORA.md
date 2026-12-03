@@ -465,16 +465,81 @@ Pendiente: conectar Jellyfin (URL+API key), y elegir mejoras del roadmap (§8).
 - `python -I` ignora los paquetes del usuario: para probar localmente con `requests`/`bs4` hay que
   usar `python -X utf8` sin `-I`.
 
+### Sesion 2026-12-03 (noche): «no esta descargando ninguno» — el motor estaba bien
+- **Medido, no supuesto.** Con la pantalla en 0.0 % y «0 semillas», se preguntó a qBittorrent por
+  su API: `connected`, sin firewalled, 359 nodos DHT, sin limite, puerto 6881. Despues se le metio
+  un iman de prueba (Pirate Bay, 9374 semillas, **sin trackers**) y bajo a **5 MB/s**: el motor y
+  el DHT estan perfectos. El problema era lo que le mandamos.
+- **Causa 1 — la cola.** qBittorrent venia con `max_active_downloads=3` y
+  `dont_count_slow_torrents=false`: un torrent **sin semillas ocupa su turno para siempre**, asi
+  que los otros dos quedaban «en cola» aunque no hubiera nada bajando. `_qb_prefs()` ahora apaga
+  la cola (`queueing_enabled=false`) en cada envio, y hay boton **Quitar la cola** en Descargas.
+- **Causa 2 — trackers muertos.** Los imanes de EliteTorrent traen la lista de 2009 (publicbt,
+  openbittorrent, exodus.h33t, pow7, bittorrent.am, h3q, prq.to, istole.it): de 7 a 12 trackers
+  **ninguno responde** («timed out», «Host not found», «Connection refused»). Sin tracker vivo el
+  iman solo encuentra gente por DHT, y en enjambres viejos ni eso. `downloads.QB_TRACKERS` es
+  ahora una lista de trackers abiertos y `with_trackers()` se los pone a **todo iman** que se
+  envie (los `.torrent` no se tocan: su lista va adentro). Boton **🔧 Arreglar trackers** para lo
+  que ya estaba en la lista.
+- **Prueba real:** con los dos arreglos, «Mom Wants Butt Sex 2» paso de «en cola 0 B/s» a
+  **bajando a 310 KB/s con 4 semillas** (enjambre de 57). Los otros cuatro siguen en 0 semillas
+  con sus trackers ya respondiendo (2 a 4): a esos **nadie los esta compartiendo**, no es la app.
+- **La pantalla ahora dice la causa medida**, no un «0 semillas» generico: «En cola: espera su
+  turno», «Ninguno de sus N trackers responde (lista vieja del sitio)» + arreglar, «El enjambre no
+  tiene semillas: N esperando como tu», «Pidiendo la ficha: nadie con el archivo contesto». Para
+  eso `qb_list()` suma `swarm`/`swarm_peers` (lo que dicen los trackers) y `trackers`
+  (`ok`/`bad`/`total`, solo para los parados, tope 5 consultas por vuelta).
+- `tests/test_reconocimiento.py`: **101 bien, 0 mal** (nuevos: iman con trackers vivos,
+  idempotencia, `.torrent` intacto, y el conteo de trackers ok/muertos).
+- **Pendiente:** reconstruir la imagen y actualizar el NAS (Detener → Limpiar → borrar imagen →
+  Construir) para que la app use esto. Los ajustes al contenedor (cola apagada y trackers en los 5
+  torrentes) ya quedaron aplicados a mano desde el PC.
+
+### Sesion 2026-12-04: auditoria del sistema de descargas — el motor esta bien, el buscador no encuentra
+
+Probado contra la app viva (`:8678`) y el motor real (`:8085`), con Dota cerrado. No se invento
+nada: cada punto salio de una consulta o de leer el codigo.
+
+- **El motor funciona.** qBittorrent 5.3.1, categoria `nas-organizer`, `save_path=/volume1/descargas`
+  (la misma carpeta que vigila la app). Un envio real bajo a 1.5 MB/s. Las cinco descargas de la
+  lista las mando la app, y la busqueda libre devuelve 40 opciones con semillas.
+- **El buscador por episodio casi nunca encuentra.** Big Bang T7E6, T7E7, T8E14, Supernatural
+  S1E4, El Chavo y La Ninera dieron **0 opciones** en la app. La causa es de clase: `build_queries`
+  arma **una sola** consulta, `Titulo 7x06`, y no usa el titulo original (la cache TMDB no lo trae).
+  Con local+original × (`7x06`, `S07E06`, `Temporada N`), las mismas fuentes devuelven **108** para
+  Big Bang y 22 para La Ninera. El filtro no estaba mal; la consulta si.
+- **Cacho de vacios**: `_remember` guarda el `0` 10 minutos (una busqueda posterior respondio en
+  0.1 s por eso). Una fuente caida envenena la pantalla.
+- **Paquete de temporada sin control**: `_episode_matches` acepta cualquier nombre sin numero, asi
+  que «The Big Bang Theory 3 Temporada» entra como opcion para T7E6 (y ni se parsea: `season=None`).
+  No hay etiqueta «cubre N de los que te faltan».
+- **Faltan los filtros del plan**: tope de peso, semillas minimas y descartar `sample` al buscar
+  (solo se ordena). Tampoco hay lote, ni DDL, ni «pegar enlace».
+- **Imagen vieja en el NAS**: no trae `swarm`/`trackers`/cola ni el boton «Quitar la cola».
+- **JDownloader**: `/descargas/detectar` devuelve `[]` (no encuentra su carpeta vigilada); puede que
+  ya no este instalado. Queda por confirmar antes de prometer DDL.
+- **Dota**: no hay limite ni pausa automatica en la app (la regla esta escrita, no implementada).
+
+El plan por fases quedo en `PLAN_DESCARGAS.md` (Fase A: que encuentre; B: lotes; C: mas fuentes y
+DDL; D: Dota y login).
+
 ### Pendiente para manana (bugs conocidos)
-1. **Probar la descarga real de punta a punta** en el NAS (elegir opcion → Bajar → verla en
-   Descargas → terminar → aparecer en la bandeja → mover a Jellyfin).
-2. **Aladdin**: confirmar que al reabrir Faltantes ya no sale; si sigue, su carpeta nunca se
+1. **Buscador (Fase A)**: consultas por clase (titulo local + original × `7x06`/`S07E06`/
+   `Temporada N`), poblar `original_title`, no cachear vacios, paquete de temporada etiquetado,
+   tope de peso/semillas/`sample`. Hoy 4 de 4 series reales dan 0 opciones.
+2. **Fin de punta a punta**: cuando termine una descarga, verla llegar a la bandeja y moverse a
+   Jellyfin (el envio y el progreso ya estan probados).
+3. **Aladdin**: confirmar que al reabrir Faltantes ya no sale; si sigue, su carpeta nunca se
    importo y hay que agregarla a las raices/importar una vez.
-3. **Archivos rotos** (pantalla Salud): todavia no tienen boton ⬇ (falta conectarlo, es lo mismo
+4. **Archivos rotos** (pantalla Salud): todavia no tienen boton ⬇ (falta conectarlo, es lo mismo
    que ya tienen las peliculas).
-4. **Lote**: «bajar los N que faltan» de una serie entera (hoy es capitulo por capitulo).
-5. Revisar el motor **carpeta** (JDownloader/.crawljob) en el NAS: no se probo; quedo qBittorrent.
-6. Aviso al terminar una descarga (ntfy/Discord/Telegram) y contador en la pestana Descargas.
+5. **Lote**: «bajar los N que faltan» de una serie entera (hoy es capitulo por capitulo).
+6. **Motor carpeta (JDownloader)**: `/descargas/detectar` devuelve `[]`; confirmar si JD sigue en
+   el NAS o pasar a descarga directa http.
+7. Aviso al terminar (desde qBittorrent, no solo al llegar a la bandeja) y contador en la pestana
+   Descargas.
+8. **Dota**: limite/pausa automatica mientras `dota2.exe` este abierto (hoy no hay nada en `app/`).
+9. Reconstruir la imagen: los cambios de anoche (trackers, cola, `swarm`) no estan en el NAS.
 
 ### Sesion 2026-12-03: el panel se ve entero y las opciones se reconocen
 - **Bug (foto del telefono):** en Faltantes/Catalogo el panel de descargas quedaba cortado y el

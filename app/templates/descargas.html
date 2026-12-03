@@ -22,6 +22,23 @@
     <div id="lista" class="dl-live"></div>
     <p class="meta" id="vacio" hidden>No hay descargas en curso.</p>
 
+    <section class="album-section" style="margin-top:18px">
+      <div class="album-section-head">
+        <h2>Pegar un enlace</h2>
+        <span>imán, .torrent o http directo</span>
+      </div>
+      <p class="meta">Para lo que no está en ningún buscador: pega el imán, el
+        .torrent o el enlace del archivo. Si es un archivo directo (mkv, mp4,
+        zip…) lo baja la app y aparece en la bandeja como todo lo demás.</p>
+      <div class="dl-paste">
+        <input type="text" id="dl-enlace" autocomplete="off"
+               placeholder="magnet:?xt=urn:btih:… · https://…/archivo.mkv · https://…/cosa.torrent">
+        <input type="text" id="dl-nombre" autocomplete="off" placeholder="nombre (opcional)">
+        <button type="button" class="btn btn-primary" id="dl-enviar">Bajar</button>
+      </div>
+      <p class="meta" id="dl-paste-aviso"></p>
+    </section>
+
     <section class="album-section" style="margin-top:22px">
       <div class="album-section-head">
         <h2>Lo que mandé desde la app</h2>
@@ -57,6 +74,10 @@
     .dl-card small { display: block; margin-top: 6px; opacity: 0.85; }
     .dl-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
     .dl-hist { display: flex; flex-direction: column; gap: 6px; }
+    .dl-paste { display: flex; gap: 8px; flex-wrap: wrap; }
+    .dl-paste input { flex: 1 1 260px; padding: 9px 11px; border-radius: 8px;
+                      border: 1px solid rgba(255,255,255,0.18);
+                      background: rgba(255,255,255,0.06); color: inherit; }
     .dl-hist-row { padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.03); }
     .dl-hist-row small { display: block; opacity: 0.8; }
   </style>
@@ -103,8 +124,63 @@
           n2.appendChild(quitar);
           aviso.appendChild(n2);
         }
+        // La cola: con un tope de descargas a la vez, un torrent sin semillas ocupa su
+        // turno para siempre y lo demás espera sin que nada esté bajando.
+        if (salud.ok && salud.cola && data.items.some(function (t) { return t.state === "queuedDL"; })) {
+          var n3 = document.createElement("div");
+          n3.textContent = "⏳ qBittorrent deja bajar " + (salud.cola_tope || 0) + " a la vez y hay " +
+            "más esperando, aunque los de arriba no avancen. ";
+          var sinCola = document.createElement("button");
+          sinCola.className = "btn btn-secondary btn-sm";
+          sinCola.textContent = "Quitar la cola";
+          sinCola.addEventListener("click", function () {
+            sinCola.disabled = true;
+            fetch("/descargas/qb", { method: "POST", body: new URLSearchParams({ action: "nocola" }) })
+              .then(function (r) { return r.json(); })
+              .then(function (d) { n3.insertBefore(document.createTextNode((d.mensaje || "Listo.") + " "), n3.firstChild); cargar(); });
+          });
+          n3.appendChild(sinCola);
+          aviso.appendChild(n3);
+        }
+        // Dota 2: la app pausa sola mientras juegas (regla de Ronald). Se dice
+        // aquí para que un torrent en pausa no parezca «se quedó colgado».
+        if (data.dota && data.dota.activo) {
+          var n4 = document.createElement("div");
+          n4.textContent = "🎮 Dota 2 abierto: los torrents están en pausa para no subir el " +
+            "ping. Se reanudan 60 s después de cerrar el juego.";
+          aviso.appendChild(n4);
+        } else if (data.dota && data.dota.habilitado && data.dota.pausados) {
+          var n5 = document.createElement("div");
+          n5.textContent = "🎮 Se reanudan " + data.dota.pausados + " torrent(s) que se " +
+            "pausaron por Dota 2.";
+          aviso.appendChild(n5);
+        }
         lista.innerHTML = "";
-        vacio.hidden = data.items.length > 0;
+        vacio.hidden = data.items.length > 0 || (data.directas || []).length > 0;
+        (data.directas || []).forEach(function (d) {
+          var tam = function (n) {
+            n = n || 0;
+            if (n >= 1073741824) { return (n / 1073741824).toFixed(1) + " GB"; }
+            if (n >= 1048576) { return (n / 1048576).toFixed(1) + " MB"; }
+            if (n >= 1024) { return (n / 1024).toFixed(0) + " KB"; }
+            return n + " B";
+          };
+          var card = document.createElement("div");
+          card.className = "dl-card";
+          var pct = d.total ? (100 * d.hecho / d.total) : 0;
+          var linea = d.estado === "listo" ? "Terminado" :
+            (d.estado === "error" ? "Error" : pct.toFixed(1) + " %");
+          linea += " · " + tam(d.hecho) + (d.total ? " de " + tam(d.total) : "");
+          if (d.velocidad) { linea += " · ⬇ " + tam(d.velocidad) + "/s"; }
+          if (d.estado === "esperando") { linea += " · esperando (Dota 2)"; }
+          if (d.mensaje) { linea += " · " + d.mensaje; }
+          card.innerHTML = "<h3>⬇ directo · <span></span></h3>" +
+            '<div class="dl-bar"><span style="width:' + Math.max(1, Math.min(100, pct)) + '%"></span></div>' +
+            "<small></small>";
+          card.querySelector("h3 span").textContent = d.nombre;
+          card.querySelector("small").textContent = linea;
+          lista.appendChild(card);
+        });
         data.items.forEach(function (t) {
           var card = document.createElement("div");
           card.className = "dl-card";
@@ -125,16 +201,43 @@
             '<button class="btn btn-secondary btn-sm" data-act="quitar">Quitar sin borrar</button>' +
             "</div>";
           card.querySelector("h3").textContent = t.name;
-          // Sin semillas no hay de dónde bajar: se dice, en vez de dejar el 0.0 % mudo.
-          if (!t.seeds && (t.state === "stalledDL" || t.state === "metaDL" || t.state === "error")) {
+          // Por qué no avanza: se dice la causa medida, no un «0 semillas» genérico.
+          if (!t.speed && t.progress < 100) {
             var pista = document.createElement("div");
             pista.className = "meta";
-            pista.textContent = "Nadie lo está compartiendo todavía (0 semillas). Puede aparecer alguien " +
-              "en cualquier momento, pero si en un rato sigue así, busca otra copia con más 🌱: ";
-            var otra = document.createElement("a");
-            otra.href = "/buscar?q=" + encodeURIComponent(t.name || "");
-            otra.textContent = "buscar otra opción →";
-            pista.appendChild(otra);
+            var tr = t.trackers || null;
+            var buscar = document.createElement("a");
+            buscar.href = "/buscar?q=" + encodeURIComponent(t.name || "");
+            buscar.textContent = "buscar otra opción →";
+            if (t.state === "queuedDL") {
+              pista.textContent = "En cola: espera su turno (los de arriba no avanzan). ";
+            } else if (tr && tr.total && !tr.ok) {
+              // La lista del sitio está muerta: se le ponen trackers vivos al mismo torrent.
+              pista.textContent = "Ninguno de sus " + tr.total + " trackers responde (el sitio trae " +
+                "una lista vieja), así que qBittorrent no sabe dónde están las copias. ";
+              var arreglar = document.createElement("button");
+              arreglar.className = "btn btn-secondary btn-sm";
+              arreglar.textContent = "🔧 Arreglar trackers";
+              arreglar.addEventListener("click", function () {
+                arreglar.disabled = true;
+                fetch("/descargas/qb", { method: "POST", body: new URLSearchParams({ hashes: t.hash, action: "trackers" }) })
+                  .then(function (r) { return r.json(); })
+                  .then(function (d) { pista.insertBefore(document.createTextNode((d.mensaje || "Listo.") + " "), pista.firstChild); setTimeout(cargar, 2000); });
+              });
+              pista.appendChild(arreglar);
+              pista.appendChild(document.createTextNode(" "));
+              pista.appendChild(buscar);
+            } else if (t.swarm_peers) {
+              pista.textContent = "El enjambre no tiene semillas: " + t.swarm_peers + " persona(s) " +
+                "esperando como tú. Puede aparecer alguien; si no, otra copia con más 🌱: ";
+              pista.appendChild(buscar);
+            } else if (t.state === "metaDL") {
+              pista.textContent = "Pidiendo la ficha del torrent: nadie con el archivo contestó todavía. ";
+              pista.appendChild(buscar);
+            } else {
+              pista.textContent = "Sin semillas ni trackers que contesten (recién agregado). ";
+              pista.appendChild(buscar);
+            }
             card.appendChild(pista);
           }
           card.querySelectorAll("[data-act]").forEach(function (b) {
@@ -162,6 +265,26 @@
 
       cargar();
       setInterval(cargar, 5000);
+
+      // Un enlace pegado a mano: imán, .torrent o archivo directo.
+      var pasteAviso = document.getElementById("dl-paste-aviso");
+      var pasteLink = document.getElementById("dl-enlace");
+      document.getElementById("dl-enviar").addEventListener("click", function () {
+        var boton = this;
+        var link = (pasteLink.value || "").trim();
+        if (!link) { pasteAviso.textContent = "Pega un enlace primero."; return; }
+        boton.disabled = true;
+        pasteAviso.textContent = "Mandando…";
+        fetch("/descargas/enlace", {
+          method: "POST",
+          body: new URLSearchParams({ link: link,
+            name: (document.getElementById("dl-nombre").value || "") })
+        }).then(function (r) { return r.json(); }).then(function (d) {
+          pasteAviso.textContent = d.mensaje || (d.ok ? "Listo." : "No se pudo mandar.");
+          boton.disabled = false;
+          if (d.ok) { pasteLink.value = ""; document.getElementById("dl-nombre").value = ""; }
+        }).catch(function () { pasteAviso.textContent = "No se pudo mandar."; boton.disabled = false; });
+      });
     })();
   </script>
 {% endblock %}
