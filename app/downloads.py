@@ -380,11 +380,15 @@ def audio_hint(adult=False):
     return "subtitulado primero" if adult else "latino primero"
 
 
-def order(options, audio_pref=None, adult=False):
+def order(options, audio_pref=None, adult=False, batch=False):
     """Latino primero; luego la calidad pedida; luego lo más liviano.
 
     En porno/hentai se invierte el idioma: subtitulado primero y cualquier otro
     idioma vale igual (no se filtra nada, solo cambia el orden).
+
+    `batch` = se están bajando varios capítulos de una vez («Bajar los N que
+    faltan»): solo ahí un paquete puede adelantar a la copia del capítulo. Con un
+    capítulo pedido a mano manda la copia de ESE capítulo; si no hay, el paquete.
     """
     want_quality = (config.get("descarga_calidad") or "").upper()
     ranks = ADULT_AUDIO_RANK if adult else AUDIO_RANK
@@ -393,12 +397,14 @@ def order(options, audio_pref=None, adult=False):
         audio = option.get("audio") or ""
         quality = (option.get("quality") or "").upper()
         cubre = int(option.get("covers") or 0)
-        if option.get("pack") and cubre >= 3:
-            pack_rank = 0          # paquete que llena varios huecos: lo primero
+        if option.get("pack") and cubre >= 3 and not option.get("multi") and batch:
+            pack_rank = 0          # paquete de la temporada que llena varios huecos
         elif not option.get("pack"):
-            pack_rank = 1          # el capítulo exacto
+            pack_rank = 1          # el capítulo exacto: lo que se pidió
+        elif option.get("multi"):
+            pack_rank = 3          # trae temporadas de más: solo si no hay otra cosa
         else:
-            pack_rank = 2          # paquete que llena uno o dos: al final
+            pack_rank = 2          # paquete de su temporada que llena uno o dos
         return (
             ranks.get(audio, 3),
             AUDIO_RANK.get(audio_pref, -1) if audio_pref else 0,
@@ -477,6 +483,10 @@ def _prepare(option, season, episode, huecos=()):
     if option.get("pack"):
         huecos = list(huecos or ())
         temporadas = option.get("seasons") or ([option["season"]] if option.get("season") else [])
+        # «multi»: el paquete trae temporadas que no hacen falta. «Season 1-6»
+        # sirve para un hueco de la T5, pero se paga con cinco temporadas de más
+        # (y en otro idioma): por eso va detrás de la copia suelta del capítulo.
+        option["multi"] = len(temporadas) != 1
         if temporadas:
             option["covers"] = sum(1 for s, _e in huecos if s in temporadas)
         else:
@@ -548,7 +558,7 @@ def series_titles(tmdb_id):
     return titles
 
 
-def search_episode(tmdb_id, season, episode, extra=""):
+def search_episode(tmdb_id, season, episode, extra="", batch=False):
     """Opciones para un capítulo concreto: consultas por fuente, filtros y orden."""
     titles = series_titles(tmdb_id) or [""]
     if extra and extra.strip():
@@ -567,7 +577,7 @@ def search_episode(tmdb_id, season, episode, extra=""):
         options = _select(crudas2, titles, season, episode, huecos)
         plan = plan + plan2
     adult = is_adult(*titles) or any(o.get("adult") for o in options)
-    options = order(dedupe(options), adult=adult)
+    options = order(dedupe(options), adult=adult, batch=batch)
     # El «quién tiene qué» se cuenta como dato; solo es mensaje cuando no hay nada
     # (si hay 31 opciones, decir «ninguna copia es ese capítulo» sobra y confunde).
     return {"titles": titles, "queries": [q for _s, q in plan], "options": options,
@@ -834,7 +844,8 @@ def lote(tmdb_id, season=None, episodes=None, max_at_once=None, force=False):
         from concurrent.futures import ThreadPoolExecutor
 
         def buscar(par):
-            return par, search_episode(tmdb_id, par[0], par[1])
+            # Lote: el paquete de la temporada sí puede adelantar a la copia suelta.
+            return par, search_episode(tmdb_id, par[0], par[1], batch=len(a_buscar) > 1)
 
         with ThreadPoolExecutor(max_workers=len(a_buscar)) as pool:
             resultados = list(pool.map(buscar, a_buscar))
@@ -867,9 +878,13 @@ def lote(tmdb_id, season=None, episodes=None, max_at_once=None, force=False):
                     "paquete": bool(opcion.get("pack")), "cubre": opcion.get("covers") or 0,
                     "ok": bool(result.get("ok")), "mensaje": result.get("mensaje")}
             enviados.append(item)
-            if result.get("ok") and opcion.get("pack") and opcion.get("season"):
+            if result.get("ok") and opcion.get("pack"):
+                # Un paquete cubre todas las temporadas que trae en el nombre (no
+                # solo la que se preguntó): «Season 1-6» también llena la T4.
+                trae = opcion.get("seasons") or (
+                    [opcion["season"]] if opcion.get("season") else [])
                 for os_, oe in wanted:
-                    if os_ == opcion["season"]:
+                    if os_ in trae:
                         cubiertos[(os_, oe)] = True
     buenos = [x for x in enviados if x["ok"]]
     if buenos:

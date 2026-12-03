@@ -351,12 +351,47 @@ def casos_descargas(fallos):
     from app import feed_sources as _fs
     revisa(_fs.infer_season_episode("The.Powerpuff.Girls.2016.S01E01E02.480p.x264-mSD") == (1, 1),
            "(p) S01E01E02 tiene que dar temporada 1, capítulo 1")
-    # Y el paquete que llena 12 huecos va antes que una copia suelta de 1 semilla.
+    # Y en un LOTE (varios capítulos de la temporada) el paquete que llena 12
+    # huecos va antes que una copia suelta de 1 semilla.
     elegido = downloads.order([
         {"title": "suelto", "audio": "", "quality": "480P", "size": 1, "seeds": 1},
         {"title": "completa", "audio": "", "quality": "1080P", "size": 23 * 1024 ** 3,
-         "seeds": 81, "pack": True, "covers": 12, "season": 1}])[0]["title"]
+         "seeds": 81, "pack": True, "covers": 12, "season": 1}], batch=True)[0]["title"]
     revisa(elegido == "completa", f"(p) el paquete que cubre 12 quedó detrás de la copia suelta")
+
+    # (q) Caso real (04-12-2026, «Las chicas superpoderosas», T5): con un capítulo
+    # pedido a mano, «The Powerpuff Girls (1998) Season 1-6» (la serie entera, en
+    # inglés, 54 GB) le ganaba a la copia del capítulo: se bajaban seis temporadas
+    # por los 12 capítulos que faltaban. Manda la copia del capítulo pedido; el
+    # paquete de más temporadas va último, y aun en lote pierde con el de SU
+    # temporada.
+    serie_entera = {"title": "serie entera", "audio": "", "quality": "1080P",
+                    "size": 54 * 1024 ** 3, "seeds": 106, "pack": True,
+                    "covers": 12, "multi": True}
+    puesto = downloads.order([
+        serie_entera,
+        {"title": "capítulo", "audio": "", "quality": "720P",
+         "size": 300 * 1024 ** 2, "seeds": 4, "season": 5, "episode": 28}])
+    revisa(puesto[0]["title"] == "capítulo",
+           f"(q) el paquete de la serie entera adelanta a la copia del capítulo: {puesto}")
+    puesto = downloads.order([
+        serie_entera,
+        {"title": "temporada", "audio": "", "quality": "1080P",
+         "size": 12 * 1024 ** 3, "seeds": 20, "pack": True,
+         "covers": 12, "season": 5}], batch=True)
+    revisa(puesto[0]["title"] == "temporada",
+           f"(q) en lote ganó el paquete de la serie entera: {puesto}")
+    # Y un paquete se marca «multi» por lo que dice su nombre, no por su tamaño.
+    entera = {"title": "The Powerpuff Girls (1998).Season 1-6.COMPLETE SERIES",
+              "season": None, "episode": None, "size": 54 * 1024 ** 3}
+    downloads._prepare(entera, 5, 28, [(5, e) for e in range(22, 34)])
+    revisa(entera.get("pack") and entera.get("multi") and entera.get("covers") == 12,
+           f"(q) la serie entera quedó sin marcar: {entera}")
+    una = {"title": "The Powerpuff Girls S05 COMPLETE 1080p", "season": None,
+           "episode": None, "size": 12 * 1024 ** 3}
+    downloads._prepare(una, 5, 28, [(5, e) for e in range(22, 34)])
+    revisa(una.get("pack") and not una.get("multi"),
+           f"(q) un paquete de una sola temporada se marcó multi: {una}")
 
     # (j) Paquete de temporada: se reconoce, se etiqueta y no cuela en otra temporada.
     revisa(downloads._pack_of("The Big Bang Theory 3 Temporada") == 3, "(j) temporada en nombre")
@@ -423,7 +458,7 @@ def casos_descargas(fallos):
     llamadas = []
     buscar_original, enviar_original = downloads.search_episode, downloads.send
 
-    def falso_buscar(tmdb_id, s, e, extra=""):
+    def falso_buscar(tmdb_id, s, e, extra="", batch=False):
         llamadas.append((s, e))
         return {"options": [{"title": "Serie Descarga Temporada 1", "season": 1,
                              "episode": None, "pack": True, "covers": 2, "size": 10,
@@ -459,7 +494,7 @@ def casos_descargas(fallos):
                     title="fantasma", link="magnet:?xt=urn:btih:" + "ee" * 20)
     llamadas.clear()
 
-    def buscar_con_opcion(tmdb_id, s, e, extra=""):
+    def buscar_con_opcion(tmdb_id, s, e, extra="", batch=False):
         llamadas.append((s, e))
         return {"options": [{"title": "Serie Descarga 1x0%d" % e, "season": 1, "episode": e,
                              "size": 10, "seeds": 5, "page": "p%d" % e,

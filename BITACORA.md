@@ -612,6 +612,22 @@ imagen nueva sale «🔧 Arreglar trackers» y «buscar otra opcion» en cada ta
   «Nuestro Sitio» quedo como «enviado» y nunca empezo; hay que levantar el contenedor en
   Container Manager y volver a mandarla.
 
+### Sesion 2026-12-04 (tarde): el paquete le ganaba al capitulo
+- **Bug que vio Ronald:** «las chicas superpoderosas, todas las temporadas, no solo las que
+  faltan». Pidio los 12 capitulos que le faltaban de la T5 y se le bajaba **la serie entera**
+  (`The.Powerpuff.Girls.1998.1080p.HMAX.WEB-DL`, seis temporadas, en ingles).
+- **Causa (medida en el codigo):** en `downloads.order()` un paquete que cubre 3 o mas huecos
+  iba **antes** que la copia del capitulo pedido (`pack_rank 0` contra `1`), y `_prepare()`
+  contaba un paquete sin temporada en el nombre como «cubre todos los huecos de la serie».
+  El lote manda `opciones[0]`: por eso nunca bajaba el capitulo, bajaba el paquete.
+- **Arreglo (por clase, no por serie):** el paquete lleva `multi` cuando trae temporadas de
+  mas; manda la copia del capitulo pedido, y un paquete solo adelanta en un **lote** y si es
+  de **esa** temporada. Un paquete marca cubiertas todas las temporadas que trae en el nombre.
+  `search_episode(..., batch=)`; el panel y el boton de un capitulo van con `batch=False`.
+- `tests/test_reconocimiento.py`: **136 bien, 0 mal** (caso (q) nuevo: la serie entera no
+  adelanta al capitulo, y en lote gana el paquete de su temporada).
+- **Pendiente:** reconstruir la imagen en el NAS (detener → limpiar → borrar imagen → construir).
+
 ### Sesion 2026-12-03 (tarde): cuatro fuentes, filtros en la mano y descargas honestas
 - **Bug del capítulo 35 (foto):** al abrir el panel el `<body>` recibía la clase `dl-open`, y
   de ahí en adelante *cualquier* clic (el chip del capítulo incluido) coincidía con
