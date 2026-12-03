@@ -114,9 +114,21 @@ def _decode_short(payload):
 
 
 def parse_results(html_text):
-    """Lee la página de resultados del sitio y devuelve las opciones (sin red)."""
+    """Lee la página de resultados del sitio y devuelve las opciones (sin red).
+
+    OJO con la página de «no hay resultados»: el sitio igual pone una lista
+    («También pueden interesarte otros torrent») y leerla como si fueran
+    resultados hacía que la app dijera «encontraron algo pero ninguna copia es
+    ese capítulo» enseñando películas que no tenían nada que ver.
+    """
     out = []
+    if not html_text:
+        return out
+    if re.search(r"no\s+se\s+han\s+encontrado\s+resultados", html_text, re.I):
+        return out
     soup = BeautifulSoup(html_text, "html.parser")
+    for viejo in soup.select(".not_results"):
+        viejo.decompose()
     for li in soup.select("ul.miniboxs > li"):
         name = li.select_one("a.nombre")
         if not name:

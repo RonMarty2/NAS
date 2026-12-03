@@ -332,13 +332,30 @@ def casos_descargas(fallos):
     revisa("The Big Bang Theory S07E06" in tpb and "The Big Bang Theory 7x06" in tpb,
            f"(i) tpb no pide S07E06 ni el título original: {tpb}")
     revisa("La Teoría del Big Bang Temporada 7" in elite, f"(i) falta el paquete: {elite}")
-    revisa(0 < len(plan) <= 14, f"(i) consultas fuera de presupuesto: {len(plan)}")
+    # 3 fuentes × 6 formas (incluye el nombre pelado, que es donde están los
+    # paquetes de temporadas en las series viejas)
+    revisa(0 < len(plan) <= 20, f"(i) consultas fuera de presupuesto: {len(plan)}")
+    revisa(any(q.strip() == "The Big Bang Theory" for _s, q in plan),
+           f"(i) falta la consulta con el nombre pelado (paquetes): {plan}")
 
     # (j) Paquete de temporada: se reconoce, se etiqueta y no cuela en otra temporada.
     revisa(downloads._pack_of("The Big Bang Theory 3 Temporada") == 3, "(j) temporada en nombre")
     revisa(downloads._pack_of("Dark Season 2 1080p") == 2, "(j) season en nombre")
     revisa(downloads._pack_of("Dark S02 COMPLETE") == 2, "(j) S02 suelto")
     revisa(downloads.is_pack("El Chavo Primera Y Segunda Temporada DVD"), "(j) completa")
+    # Paquete con rango: «Season 1-6» son seis temporadas, no la 1.
+    revisa(downloads._pack_seasons("The Powerpuff Girls (1998).Season 1-6.COMPLETE SERIES")
+           == [1, 2, 3, 4, 5, 6],
+           "(j) rango Season 1-6: " + str(downloads._pack_seasons("x Season 1-6")))
+    revisa(downloads._same_show("The.Powerpuff.Girls.1998.1080p.HMAX.WEB-DL",
+                                 ["Las chicas superpoderosas", "The Powerpuff Girls"]),
+           "(j) el año (1998) no impide reconocer la serie")
+    # Página de «no hay resultados» del sitio: no son resultados las sugerencias.
+    from app import sources as _sources
+    revisa(_sources.parse_results("<div class=not_results><h1>No se han encontrado resultados "
+                                  "para \"x\"</h1></div><ul class=miniboxs><li><a class=nombre "
+                                  "href=/a title=B>B</a></li></ul>") == [],
+           "(j) la página de «sin resultados» devolvió sugerencias como opciones")
     otra = {"title": "The Big Bang Theory 3 Temporada", "season": None, "episode": None}
     downloads._prepare(otra, 7, 6, [(7, 1), (7, 2)])
     revisa(not downloads._episode_matches(otra, 7, 6),

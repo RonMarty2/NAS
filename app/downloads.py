@@ -71,7 +71,9 @@ def _prefix_words(title):
 
 def _same_show(option_title, titles):
     """¿El resultado es de esta serie? Se compara el nombre, no una palabra suelta."""
-    prefijo = _prefix_words(option_title)
+    # El año no dice nada del nombre: «The Powerpuff Girls (1998).Season 1-6»
+    # es la misma serie que «The Powerpuff Girls».
+    prefijo = {w for w in _prefix_words(option_title) if not re.fullmatch(r"(?:19|20)\d{2}", w)}
     opcion = set(_words(option_title))
     revisado = False
     for title in titles or []:
@@ -236,6 +238,12 @@ def query_plan(titles, season=None, episode=None, extra="", loose=False, slugs=N
                 plan.append((slug, primera.format(n=name, se=se, ep=ep)))
             for idx in formas[1:]:
                 plan.append((slug, _FORMAS[idx].format(n=names[0], se=se, ep=ep)))
+            # El nombre PELADO de la serie: en series viejas lo único que hay es el
+            # paquete de temporadas («The Powerpuff Girls (1998) Season 1-6 COMPLETE»),
+            # y el sitio no lo devuelve si se pregunta «S05E22».
+            plan.append((slug, names[0]))
+            if len(names) > 1 and names[1].lower() != names[0].lower():
+                plan.append((slug, names[1]))
         else:
             # película o búsqueda libre: el nombre; si hay 2 nombres, los dos
             for name in names[:(1 if loose else 2)]:
@@ -292,6 +300,12 @@ def _pack_seasons(title):
     if re.search(r"\btemporadas?\b|\bseasons?\b", text):
         for m in re.finditer(r"\b(" + "|".join(_ORDINALES) + r")\b", text):
             encontradas.add(_ORDINALES[m.group(1)])
+    # Rangos con guión: «Season 1-6», «S01-S06», «Temporadas 1-3».
+    for m in re.finditer(r"\b(?:seasons?|temporadas?|s)?\s*(\d{1,2})\s*[-\u2013]\s*"
+                          r"(?:s|season|temporada)?\s*(\d{1,2})\b", text):
+        desde, hasta = int(m.group(1)), int(m.group(2))
+        if 0 < desde < hasta <= 30:
+            encontradas.update(range(desde, hasta + 1))
     return sorted(encontradas)
 
 
@@ -441,6 +455,13 @@ def _episode_matches(option, season, episode):
 def _prepare(option, season, episode, huecos=()):
     """Lee el nombre del resultado: ¿paquete? ¿de qué temporada? ¿cuántos huecos cubre?"""
     title = option.get("title") or ""
+    # Sin capítulo en el nombre y pesado: es un paquete (serie completa o varias
+    # temporadas) aunque no diga «temporada». Ejemplo real: «The.Powerpuff.Girls.1998.
+    # 1080p.HMAX.WEB-DL.DUAL…» — 6 semillas y la serie entera.
+    if not is_pack(title) and (option.get("season") is None) and \
+            (option.get("size") or 0) > 4 * 1024 ** 3:
+        option["pack"] = True
+        option["size_pack"] = True
     if is_pack(title):
         option["pack"] = True
         temporadas = _pack_seasons(title)
