@@ -1149,6 +1149,28 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
                          "mensaje": found.get("mensaje") or ""})
 
 
+@app.post("/descargas/paquete")
+def download_pack(tmdb_id: int = Form(0), season: int = Form(0)):
+    """El paquete de una temporada (o de la serie entera), haya huecos o no.
+
+    Lo usa «⬇ Serie completa» y «⬇ Temporada» de la ficha de serie: una serie que
+    ya está completa no tiene huecos, y aun así se puede querer en otro idioma.
+    """
+    if not tmdb_id:
+        return JSONResponse({"options": [], "mensaje": "Falta la serie."})
+    found = downloads.search_pack(tmdb_id, season or None)
+    options = []
+    for option in found["options"][:20]:
+        item = dict(option)
+        item["audio_label"] = downloads.AUDIO_LABEL.get(option.get("audio") or "", "")
+        item["size_label"] = _size_label(option.get("size"))
+        item["source"] = option.get("source") or "elitetorrent"
+        item["source_label"] = option.get("source_label") or "EliteTorrent"
+        options.append(item)
+    return JSONResponse({"options": options, "titles": found["titles"],
+                         "por_fuente": found["por_fuente"], "mensaje": found["mensaje"]})
+
+
 @app.post("/descargas/enviar")
 def download_send(tmdb_id: int = Form(0), season: int = Form(0), episode: int = Form(0),
                   kind: str = Form("series"), page: str = Form(""), title: str = Form(""),
@@ -1660,6 +1682,7 @@ def _start_health_scan(folder=""):
 @app.post("/health/delete")
 def health_delete(path: str = Form("")):
     health.delete_broken(path)
+    health.refresh_message()      # el aviso de arriba se queda con el número viejo
     return RedirectResponse("/health", status_code=303)
 
 

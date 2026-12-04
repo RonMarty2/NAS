@@ -523,6 +523,34 @@
     // La pestaña Buscar pinta con esta misma función.
     window.dlRenderOptions = renderOptions;
 
+    // Bajar la temporada entera o la serie completa, haya huecos o no. El panel
+    // solo sabía de capítulos que faltan: con la serie completa no había botón.
+    function packSearch(btn) {
+      var panel = panelOf(btn);
+      var box = boxOf(btn) || (btn.dataset.dlTarget ? document.querySelector(btn.dataset.dlTarget) : null);
+      if (panel && !box) { box = panel.__box; }
+      if (!panel || !box) { return; }
+      openPanel(panel, box);
+      panel.dataset.loaded = "1";
+      panel.dataset.season = btn.dataset.season || 0;
+      panel.dataset.episode = 0;
+      status(panel, "Buscando el paquete…");
+      var body = new FormData();
+      body.append("tmdb_id", box.dataset.tmdb || 0);
+      body.append("season", btn.dataset.season || 0);
+      fetch("/descargas/paquete", { method: "POST", body: body, cache: "no-store" })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d.options || !d.options.length) {
+            status(panel, d.mensaje || "No hay paquete de eso en las fuentes.");
+            return;
+          }
+          status(panel, d.options.length + " paquete(s) encontrados.");
+          renderOptions(panel, d.options, { hint: d.audio_hint });
+        })
+        .catch(function () { status(panel, "No se pudo buscar el paquete.", "dl-err"); });
+    }
+
     // Un clic y listo: manda la primera de la lista ya filtrada y ordenada.
     function bestOf(btn) {
       var panel = panelOf(btn);
@@ -658,6 +686,7 @@
       }
       if ((b = ev.target.closest(".dl-lote"))) { lote(b); return; }
       if ((b = ev.target.closest(".dl-best"))) { bestOf(b); return; }
+      if ((b = ev.target.closest(".dl-pack"))) { packSearch(b); return; }
       if ((b = ev.target.closest(".dl-again"))) { again(b); return; }
       if ((b = ev.target.closest(".dl-todos"))) { todoSwitch(b); return; }
       if ((b = ev.target.closest(".dl-go"))) { send(b); return; }

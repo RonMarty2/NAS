@@ -612,6 +612,30 @@ imagen nueva sale «🔧 Arreglar trackers» y «buscar otra opcion» en cada ta
   «Nuestro Sitio» quedo como «enviado» y nunca empezo; hay que levantar el contenedor en
   Container Manager y volver a mandarla.
 
+### Sesion 2026-12-04 (madrugada): lo que faltaba de la lista
+- **Bajar la serie / la temporada entera:** `downloads.search_pack()` + `POST /descargas/paquete`
+  + botones «⬇ Serie completa» y «⬇ Temporada» en la ficha de serie (la caja de descargas ya
+  no vive dentro de «te faltan»). Es lo que pidio Ronald: la serie en otro idioma aunque este
+  completa. Caso (u) del test, con paquetes de prueba (sin red).
+- **Salud → «🔎 Otra copia»:** cada archivo roto lleva a `/buscar?q=<nombre limpio>`
+  (`health.search_name`), y el aviso de arriba ya no se queda con el número viejo al borrar
+  (`health.refresh_message`).
+- **Rescate de torrents muertos:** exigia `seeds > 0`, y EliteTorrent no publica semillas →
+  `Aida 10x35` no se cambiaba nunca. Ahora vale una copia sin dato de semillas, y las que
+  tienen semillas van primero.
+- **`/descargas/detectar`** recorria `/volume1` en cada visita: se recuerda 10 min.
+- **`/descargas/qb`** dice ahora `content_path` y `visto` (¿la app ve el archivo que
+  qBittorrent guardo?): Descargas avisa en rojo cuando un torrent terminó y la app no lo
+  encuentra. Antes el archivo bajaba, no llegaba a la bandeja y no había ni una pista.
+- `tests/test_reconocimiento.py`: **142 bien, 0 mal**; `pyflakes` limpio; las 19 paginas y el
+  JS de las tres plantillas con script, probados.
+- **Prueba de punta a punta REAL (y lo que salio mal):** mande «La Niñera 3x14» (442 MB) con
+  el boton Bajar; qBittorrent lo bajo entero a 2.3 MB/s. **No llego a la bandeja:** el
+  vigilante dice «revisé 141 archivo(s), no encontré pendientes nuevos» mientras
+  qBittorrent dice que el archivo esta en `/volume1/descargas/The.Nanny...FLUX[TGx]/`. Las
+  dos montan `/volume1:/volume1` y la app corre como root, asi que falta verlo en vivo con la
+  imagen nueva (el aviso rojo de Descargas dira si lo ve o no). Es el pendiente #2 de la lista.
+
 ### Sesion 2026-12-04 (noche): auditoria del motor, el panel y las fuentes
 - **Auditoria en paralelo** (dos subagentes sobre `downloads/sources/feed_sources` y sobre
   `main.py` + plantillas). 24 hallazgos; los que se vieron en la app viva o en el codigo se

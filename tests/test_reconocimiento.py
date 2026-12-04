@@ -453,6 +453,38 @@ def casos_descargas(fallos):
     revisa(elegido == justo["title"],
            f"(t) la copia sin número le ganó a la del capítulo: {elegido}")
 
+    # (u) El paquete de una temporada o de la serie, aunque no falte nada: con
+    # «Las chicas superpoderosas» completa (135 de 135) no había ningún botón
+    # para pedir «todas las temporadas en inglés».
+    _plan = _sources.search_plan
+    _titulos = downloads.series_titles
+    crudas = [
+        {"kind": "series", "title": "The Powerpuff Girls (1998).Season 1-6.COMPLETE",
+         "page": "p-serie", "link": "", "size": 54 * 1024 ** 3, "seeds": 106},
+        {"kind": "series", "title": "The Powerpuff Girls Temporada 5 COMPLETA",
+         "page": "p-t5", "link": "", "size": 8 * 1024 ** 3, "seeds": 3},
+        {"kind": "series", "title": "The Powerpuff Girls S05E03 720p",
+         "page": "p-ep", "link": "", "size": 300 * 1024 ** 2, "seeds": 9},
+        {"kind": "series", "title": "The Powerpuff Girls Temporada 2 COMPLETA",
+         "page": "p-t2", "link": "", "size": 8 * 1024 ** 3, "seeds": 9},
+    ]
+    downloads.series_titles = lambda tmdb_id: ["Las chicas superpoderosas",
+                                              "The Powerpuff Girls"]
+    _sources.search_plan = lambda plan: (crudas, {"The Pirate Bay": 4})
+    try:
+        t5 = downloads.search_pack(607, 5)
+        entera = downloads.search_pack(607, None)
+    finally:
+        _sources.search_plan = _plan
+        downloads.series_titles = _titulos
+    revisa([o["page"] for o in t5["options"]] == ["p-t5", "p-serie"],
+           f"(u) paquete de la T5: {[o.get('page') for o in t5['options']]}")
+    revisa([o["page"] for o in entera["options"]] == ["p-t2", "p-t5", "p-serie"],
+           f"(u) paquete de la serie: {[o.get('page') for o in entera['options']]}")
+    from app import health as _health
+    revisa(_health.search_name("/v/series/Serie.S01E02_Algo.mkv") == "Serie S01E02 Algo",
+           f"(u) nombre para buscar otra copia: {_health.search_name('/v/S.S01E02_A.mkv')}")
+
     # (j) Paquete de temporada: se reconoce, se etiqueta y no cuela en otra temporada.
     revisa(downloads._pack_of("The Big Bang Theory 3 Temporada") == 3, "(j) temporada en nombre")
     revisa(downloads._pack_of("Dark Season 2 1080p") == 2, "(j) season en nombre")

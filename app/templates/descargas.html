@@ -259,6 +259,18 @@
             '<button class="btn btn-secondary btn-sm" data-act="quitar">Quitar sin borrar</button>' +
             "</div>";
           card.querySelector("h3").textContent = t.name;
+          // Terminó pero la app no lo ve: no es el vigilante, es el montaje o los
+          // permisos. Sin esto el archivo bajaba y no aparecía en la bandeja, y no
+          // había ni una pista de por qué.
+          if (t.progress >= 100 && t.visto === false) {
+            var aviso = document.createElement("div");
+            aviso.className = "meta";
+            aviso.style.color = "#e50914";
+            aviso.textContent = "Terminó, pero la app no lo encuentra en la carpeta de descargas " +
+              (t.content_path ? "(" + t.content_path + "). " : ". ") +
+              "Revisa que las dos vean la misma carpeta y los permisos.";
+            card.appendChild(aviso);
+          }
           // Por qué no avanza: se dice la causa medida, no un «0 semillas» genérico.
           if (!t.speed && t.progress < 100) {
             var pista = document.createElement("div");

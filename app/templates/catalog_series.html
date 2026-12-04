@@ -53,12 +53,24 @@
           <ul>
             {% for line in show.gaps %}<li>{{ line }}</li>{% endfor %}
           </ul>
-          <div class="dl-box" id="dlSeries" data-kind="episode" data-tmdb="{{ show.tmdb_id }}"
-               data-title="{{ show.title }}{% if show.year %} ({{ show.year }}){% endif %}">
-            <div class="dl-panel" hidden></div>
-          </div>
         </section>
       {% endif %}
+
+      {# La caja de descargas vive FUERA de «faltan»: una serie completa (las
+         chicas superpoderosas, 135 de 135) tambien se quiere en otro idioma. #}
+      <section class="album-section">
+        <div class="album-section-head">
+          <h2>Descargar</h2>
+          <span>la serie completa o una temporada, aunque no te falte nada</span>
+        </div>
+        <div class="dl-box" id="dlSeries" data-kind="series" data-tmdb="{{ show.tmdb_id }}"
+             data-title="{{ show.title }}{% if show.year %} ({{ show.year }}){% endif %}">
+          <button type="button" class="btn btn-secondary dl-pack" data-dl-target="#dlSeries"
+                  data-season="0"
+                  title="Busca el paquete de todas las temporadas">⬇ Serie completa</button>
+          <div class="dl-panel" hidden></div>
+        </div>
+      </section>
 
       {% if show.extras_count %}
         <div class="target-warning lib-extras-box">
@@ -83,6 +95,9 @@
               {% if season.missing_count %} · faltan {{ season.missing_count }}{% elif season.total_count and not season.unaired %} · completa{% endif %}
               {% if season.unaired %} · {{ season.unaired|length }} por estrenar{% endif %}
             </span>
+            <button type="button" class="btn btn-secondary btn-sm dl-pack" data-dl-target="#dlSeries"
+                    data-season="{{ season.season_number }}"
+                    title="Busca el paquete de la temporada {{ season.season_number }}">⬇ Temporada</button>
           </div>
           <div class="episode-grid">
             {% for ep in season.episodes %}

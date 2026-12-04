@@ -600,6 +600,45 @@ def search_episode(tmdb_id, season, episode, extra="", batch=False):
             "mensaje": "" if options else por_fuente_message(por_fuente)}
 
 
+def search_pack(tmdb_id, season=None):
+    """El paquete de una temporada (o de la serie entera).
+
+    El panel solo sabía de huecos: con una serie completa («Las chicas
+    superpoderosas», 135 de 135) no había forma de pedir «todas las temporadas».
+    Esto busca el paquete aunque no falte nada; `season=None` pide el de la serie.
+    """
+    titles = series_titles(tmdb_id) or [""]
+    season = int(season) if season else None
+    plan = query_plan(titles, season or 1, 1)
+    crudas, por_fuente = sources.search_plan(plan)
+    out, vistos = [], set()
+    for option in crudas:
+        if option.get("kind") not in ("series", "any"):
+            continue
+        page = option.get("page") or option.get("link")
+        if not page or page in vistos:
+            continue
+        title = option.get("title") or ""
+        if junk_search(title) or not _same_show(title, titles):
+            continue
+        # Sin huecos de referencia: aquí no se pide «cubre N», se pide el paquete.
+        _prepare(option, season or 1, 1, ())
+        if not option.get("pack"):
+            continue
+        if season and season not in (option.get("seasons") or []):
+            continue      # un paquete de la T3 no es la T5
+        if few_seeds(option.get("seeds")) or too_big(option.get("size")):
+            continue
+        vistos.add(page)
+        out.append(option)
+    out = dedupe(out)
+    # Primero el paquete de ESA temporada; el de más temporadas, después por semillas.
+    out.sort(key=lambda o: (1 if o.get("multi") else 0, -(int(o.get("seeds") or 0))))
+    return {"titles": titles, "queries": [q for _s, q in plan], "options": out,
+            "por_fuente": por_fuente,
+            "mensaje": "" if out else por_fuente_message(por_fuente)}
+
+
 def search_movie(title, year=None, extra="", kinds=("movie",)):
     """Opciones para una película (título y, si se sabe, año)."""
     titles = [title] if title else []
@@ -756,8 +795,15 @@ def rescatar(minutos=12, maximo=3):
             continue
         probadas = _probadas(fila["tmdb_id"], fila["season"], fila["episode"])
         found = search_episode(fila["tmdb_id"], fila["season"], fila["episode"])
-        nueva = next((o for o in found.get("options") or []
-                      if (o.get("seeds") or 0) > 0 and _hash_of(o.get("link")) not in probadas), None)
+        candidatas = [o for o in found.get("options") or []
+                      if _hash_of(o.get("link")) not in probadas]
+        # Primero una copia con semillas conocidas. Si el sitio no las publica
+        # (EliteTorrent no las da), antes se descartaban TODAS y el torrent muerto
+        # no se cambiaba nunca: «Aída 10x35» llevaba días en 0 % con otra copia a
+        # mano. `seeds` vacío no es «cero semillas»: es «no se sabe».
+        nueva = next((o for o in candidatas if (o.get("seeds") or 0) > 0), None)
+        if not nueva:
+            nueva = next((o for o in candidatas if o.get("seeds") in (None, "")), None)
         if not nueva:
             continue
         result = send(nueva, kind="series", tmdb_id=fila["tmdb_id"],
@@ -994,13 +1040,22 @@ def motor():
     return pedido
 
 
+_FOLDERWATCH_CACHE = {}      # roots -> (cuando, resultado)
+_FOLDERWATCH_TTL = 600       # 10 min: la carpeta de JDownloader no se muda
+
+
 def find_folderwatch(roots=None, max_depth=4):
     """Busca la carpeta `folderwatch` de JDownloader bajo las carpetas de Docker.
 
     Solo mira donde suele estar (docker/@docker/homes): recorrer /volume1 entero
-    con la biblioteca adentro sería lentísimo.
+    con la biblioteca adentro sería lentísimo. Aun así tarda decenas de segundos,
+    y Ajustes la pide al pintar: se recuerda 10 minutos.
     """
     roots = roots or ["/volume1"]
+    clave = (tuple(roots), max_depth)
+    guardado = _FOLDERWATCH_CACHE.get(clave)
+    if guardado and (time.monotonic() - guardado[0]) < _FOLDERWATCH_TTL:
+        return list(guardado[1])
     skip = {"video", "music", "photos", "photo", "@eadir", "#recycle"}
     found = []
     for root in roots:
@@ -1015,6 +1070,7 @@ def find_folderwatch(roots=None, max_depth=4):
                 if name.lower() == "folderwatch":
                     found.append(os.path.join(base, name))
                     dirs.remove(name)
+    _FOLDERWATCH_CACHE[clave] = (time.monotonic(), list(found[:10]))
     return found[:10]
 
 
@@ -1238,6 +1294,24 @@ def qb_tracker_state(session, info_hash):
     }
 
 
+def _archivo_visible(content_path):
+    """¿La app ve el archivo/carpeta que qBittorrent dice haber guardado?
+
+    True si existe, está dentro de la carpeta vigilada y no trae basura de
+    descarga a medio hacer. Si es False, el problema no es el vigilante: es el
+    montaje o los permisos, y hay que decirlo en pantalla.
+    """
+    if not content_path:
+        return None
+    raiz = (config.get("downloads_dir") or "").rstrip("/")
+    if raiz and not content_path.startswith(raiz + "/"):
+        return False
+    try:
+        return os.path.exists(content_path)
+    except OSError:
+        return False
+
+
 def qb_list(category="nas-organizer"):
     """Lo que esta bajando (y lo recien terminado) segun qBittorrent."""
     session, error = _qb_session()
@@ -1265,6 +1339,11 @@ def qb_list(category="nas-organizer"):
             "eta": int(t.get("eta") or 0),
             "state": t.get("state") or "",
             "state_label": _QB_STATE.get(t.get("state") or "", t.get("state") or ""),
+            # Dónde quedó y si ESTA app lo ve: cuando qBittorrent termina y el
+            # archivo no aparece en la bandeja, antes no había forma de saber si
+            # era el montaje, los permisos o el vigilante.
+            "content_path": t.get("content_path") or "",
+            "visto": _archivo_visible(t.get("content_path") or ""),
             "seeds": int(t.get("num_seeds") or 0),
             "peers": int(t.get("num_leechs") or 0),
             # lo que dice el enjambre (los trackers), no solo lo que ya conectó:

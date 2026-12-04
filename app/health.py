@@ -5,6 +5,7 @@ NAS. No borra nada automáticamente: solo reporta para que el usuario decida.
 """
 import json
 import os
+import re
 import time
 
 from . import catalog, config, db, filemeta
@@ -154,11 +155,13 @@ def run_scan(progress=None, folder=None):
         except OSError:
             continue
         if size <= 0:
-            broken.append({"path": path, "reason": "El archivo pesa 0 bytes."})
+            broken.append({"path": path, "reason": "El archivo pesa 0 bytes.",
+                           "search": search_name(path)})
             continue
         readable = filemeta.media_is_readable(path)
         if readable is False:
-            broken.append({"path": path, "reason": "ffprobe no pudo leer video/audio del archivo."})
+            broken.append({"path": path, "reason": "ffprobe no pudo leer video/audio del archivo.",
+                           "search": search_name(path)})
 
     # Huérfanos: .nfo/poster/fanart/clearlogo sin ningún video en su misma carpeta.
     orphans = []
@@ -212,6 +215,34 @@ def _parents_until_roots(folder, roots):
             break
         current = parent
     return out
+
+
+def search_name(path):
+    """Nombre para buscar otra copia del archivo roto («Serie - S01E02 - Título»).
+
+    El nombre del archivo, sin extensión y con los puntos/guiones bajos cambiados
+    por espacios: es lo que entienden los buscadores.
+    """
+    base = os.path.splitext(os.path.basename(path or ""))[0]
+    limpio = re.sub(r"[._]+", " ", base)
+    return " ".join(limpio.split())[:90]
+
+
+def refresh_message():
+    """Rehace el aviso de arriba con lo que hay AHORA.
+
+    Al borrar un archivo roto el resultado se actualizaba y el aviso no: la
+    pantalla decía «2 archivo(s) rotos» con la lista vacía.
+    """
+    result = last_result() or {}
+    if not result.get("checked_at"):
+        return
+    estado = status() or {}
+    if estado.get("running"):
+        return
+    set_status({**estado, "running": False,
+                "message": (f"Análisis terminado: {len(result.get('broken') or [])} "
+                            f"archivo(s) rotos, {len(result.get('orphans') or [])} huérfano(s).")})
 
 
 def delete_broken(path):
