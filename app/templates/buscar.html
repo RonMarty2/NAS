@@ -40,7 +40,13 @@
       panel.__box = box;
 
       function status(text, cls) {
-        panel.innerHTML = '<div class="dl-status ' + (cls || "") + '">' + text + "</div>";
+        // `text` lleva lo que escribió el usuario: va como texto, no como HTML
+        // (un nombre con «<» rompía el rótulo).
+        var line = document.createElement("div");
+        line.className = "dl-status " + (cls || "");
+        line.textContent = text;
+        panel.innerHTML = "";
+        panel.appendChild(line);
       }
 
 

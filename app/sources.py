@@ -20,6 +20,7 @@ import codecs
 import re
 import threading
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 
@@ -323,10 +324,6 @@ def source_table():
         "nyaa": ("Nyaa", feed_sources.search_nyaa),
         "sukebei": ("Sukebei", feed_sources.search_sukebei),
         "tpb": ("The Pirate Bay", feed_sources.search_tpb),
-        "elitetorrent": ("EliteTorrent", search_elitetorrent),
-        "nyaa": ("Nyaa", feed_sources.search_nyaa),
-        "sukebei": ("Sukebei", feed_sources.search_sukebei),
-        "tpb": ("The Pirate Bay", feed_sources.search_tpb),
         "prowlarr": ("Prowlarr", search_prowlarr),
     }
 
@@ -359,7 +356,9 @@ def _cached(key):
     options, when = hit
     ttl = _CACHE_TTL if options else _CACHE_EMPTY_TTL
     if (time.monotonic() - when) < ttl:
-        return list(options)
+        # Copia también de cada opción: `downloads._prepare` le escribe encima
+        # (pack, covers, season) y con la lista sola se ensuciaba lo cacheado.
+        return [dict(o) for o in options]
     return None
 
 
@@ -371,7 +370,7 @@ def _remember(key, options):
             oldest = sorted(_CACHE.items(), key=lambda kv: kv[1][1])[: _CACHE_MAX // 4]
             for old_key, _ in oldest:
                 _CACHE.pop(old_key, None)
-        _CACHE[key] = (list(options), time.monotonic())
+        _CACHE[key] = ([dict(o) for o in options], time.monotonic())
 
 
 def _one(slug, query):
@@ -505,9 +504,13 @@ def probe(query="", only=None):
             opciones = funcion(query) or []
         except Exception as exc:  # noqa: BLE001 - se informa, no se esconde
             error = f"{type(exc).__name__}: {str(exc)[:120]}"
+        # `ok` = encontró algo; `responde` = contestó. Un sitio que contesta y no
+        # lo tiene no está caído: decirle «✖» a una fuente sana manda a arreglar lo
+        # que no está roto (EliteTorrent es castellano y el nombre de prueba es en
+        # inglés: siempre da 0 y siempre salía en rojo).
         salida.append({"fuente": slug, "etiqueta": label, "ok": bool(opciones),
-                       "opciones": len(opciones), "ms": int((time.monotonic() - t0) * 1000),
-                       "error": error})
+                       "responde": not error, "opciones": len(opciones),
+                       "ms": int((time.monotonic() - t0) * 1000), "error": error})
     return salida
 
 

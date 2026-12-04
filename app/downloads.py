@@ -350,7 +350,10 @@ def too_big(size, covers=1):
     max_gb = _number_setting("descarga_max_gb")
     if not max_gb or not size:
         return False
-    return (int(size) / 1024 ** 3) / max(1, int(covers or 1)) > max_gb
+    try:
+        return (int(size) / 1024 ** 3) / max(1, int(covers or 1)) > max_gb
+    except (TypeError, ValueError):
+        return False          # un tamaño ilegible no puede tumbar la búsqueda
 
 
 def few_seeds(seeds):
@@ -358,7 +361,10 @@ def few_seeds(seeds):
     minimo = int(_number_setting("descarga_min_semillas"))
     if not minimo or seeds is None:
         return False
-    return int(seeds) < minimo
+    try:
+        return int(seeds) < minimo
+    except (TypeError, ValueError):
+        return False          # «—» o «n/a» del sitio no es cero semillas
 
 
 def adult_words():
@@ -400,7 +406,8 @@ def order(options, audio_pref=None, adult=False, batch=False):
         if option.get("pack") and cubre >= 3 and not option.get("multi") and batch:
             pack_rank = 0          # paquete de la temporada que llena varios huecos
         elif not option.get("pack"):
-            pack_rank = 1          # el capítulo exacto: lo que se pidió
+            # 1 = la copia de ese capítulo; 2 = una copia sin número en el nombre
+            pack_rank = 2 if option.get("sin_numero") else 1
         elif option.get("multi"):
             pack_rank = 3          # trae temporadas de más: solo si no hay otra cosa
         else:
@@ -473,6 +480,13 @@ def _prepare(option, season, episode, huecos=()):
             (option.get("size") or 0) > 4 * 1024 ** 3:
         option["pack"] = True
         option["size_pack"] = True
+    if not option.get("pack") and (option.get("season") is None or
+                                   option.get("episode") is None):
+        # Sin capítulo en el nombre y sin peso de paquete: no se sabe qué capítulo
+        # es. Vale como último recurso, pero no puede ganarle a la copia de ESTE
+        # capítulo (con «The.Powerpuff.Girls.2016.1080p.WEB-DL» se mandó la serie
+        # equivocada para cualquier hueco).
+        option["sin_numero"] = True
     if is_pack(title):
         option["pack"] = True
         temporadas = _pack_seasons(title)
@@ -847,7 +861,9 @@ def lote(tmdb_id, season=None, episodes=None, max_at_once=None, force=False):
             # Lote: el paquete de la temporada sí puede adelantar a la copia suelta.
             return par, search_episode(tmdb_id, par[0], par[1], batch=len(a_buscar) > 1)
 
-        with ThreadPoolExecutor(max_workers=len(a_buscar)) as pool:
+        # Un hilo por capítulo, y cada búsqueda abre su propio pool de fuentes: con
+        # 63 huecos (El Chavo) eran cientos de peticiones a la vez a cuatro sitios.
+        with ThreadPoolExecutor(max_workers=min(4, len(a_buscar))) as pool:
             resultados = list(pool.map(buscar, a_buscar))
         for (s, e), found in resultados:
             if (s, e) in cubiertos:
@@ -924,10 +940,10 @@ def send_link(link, name=""):
     bajo = link.lower().split("?")[0]
     nombre = (name or "").strip() or urllib.parse.unquote(link.rsplit("/", 1)[-1])[:90]
     if link.startswith("magnet:"):
-        result = (send_qbittorrent(with_trackers(link), nombre) if motor == "qbittorrent"
+        result = (send_qbittorrent(with_trackers(link), nombre) if motor() == "qbittorrent"
                   else send_crawljob(link, nombre))
     elif bajo.endswith(".torrent") or bajo.endswith("/download") or "s.php" in link:
-        result = (send_qbittorrent(link, nombre) if motor == "qbittorrent"
+        result = (send_qbittorrent(link, nombre) if motor() == "qbittorrent"
                   else send_crawljob(link, nombre))
     elif link.startswith(("http://", "https://")):
         # Un archivo directo (.mkv, .zip…) va al motor de turno; una PÁGINA de
@@ -937,7 +953,7 @@ def send_link(link, name=""):
         es_archivo = bool(re.search(
             r"\.(?:mkv|mp4|avi|m4v|mov|wmv|ts|zip|rar|7z|srt|ass|ssa|mp3|flac)$", bajo))
         if es_archivo:
-            if motor == "qbittorrent":
+            if motor() == "qbittorrent":
                 result = send_qbittorrent(link, nombre)
             else:
                 from . import ddl
@@ -945,7 +961,7 @@ def send_link(link, name=""):
         else:
             from . import video_dl
             result = video_dl.add(link, nombre)
-            if not result.get("ok") and motor == "qbittorrent":
+            if not result.get("ok") and motor() == "qbittorrent":
                 result = send_qbittorrent(link, nombre)
     elif link.lower().startswith("xt=urn:btih:"):
         result = send_link("magnet:?" + link, nombre)
@@ -1004,8 +1020,12 @@ def find_folderwatch(roots=None, max_depth=4):
 
 def test_sender():
     """Prueba el motor configurado sin descargar nada."""
-    motor = (config.get("descarga_motor") or "carpeta").strip().lower()
-    if motor == "qbittorrent":
+    # Se prueba el motor que de verdad se va a usar: el ajuste puede decir
+    # «carpeta» y no haber JDownloader, y entonces `motor()` manda qBittorrent.
+    # Antes se probaba el ajuste y la pantalla decía que todo bien de un motor
+    # que no era el que descarga.
+    quien = motor()
+    if quien == "qbittorrent":
         session, error = _qb_session()
         if not session:
             return {"ok": bool(session), "mensaje": error}
@@ -1054,7 +1074,9 @@ def send_crawljob(link, name, folder_watch=None, notes=""):
         "enabled=TRUE",
         f"comment={notes}",
     ]
-    filename = os.path.join(target, f"{_slug(name)}-{int(time.time())}.crawljob")
+    # El nombre lleva milisegundos: dos envíos del mismo título en el mismo
+    # segundo se pisaban y uno se perdía (el .crawljob se sobrescribía).
+    filename = os.path.join(target, f"{_slug(name)}-{int(time.time() * 1000)}.crawljob")
     try:
         with open(filename, "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")

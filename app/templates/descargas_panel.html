@@ -88,7 +88,9 @@
         }
       }
       var box = node.closest && node.closest(".dl-box");
-      if (box) { return box.querySelector(".dl-panel"); }
+      // El panel se muda al body la primera vez: desde la caja ya no se encuentra
+      // y el segundo clic en ⬇ no hacía nada hasta recargar. `__panel` lo recuerda.
+      if (box) { return box.querySelector(".dl-panel") || box.__panel || null; }
       var panel = node.closest && node.closest(".dl-panel");
       return panel || null;
     }
@@ -97,6 +99,13 @@
     function boxOf(node) {
       var box = node.closest && node.closest(".dl-box");
       if (box) { return box; }
+      // Un chip de la ficha de serie vive fuera de la caja y sólo la apunta con
+      // data-dl-target: sin esto la primera búsqueda recibía `null` y reventaba.
+      var target = node.dataset && node.dataset.dlTarget;
+      if (target) {
+        var host = document.querySelector(target);
+        if (host) { return host.closest(".dl-box") || host; }
+      }
       var panel = panelOf(node);
       return (panel && panel.__box) || null;
     }
@@ -126,6 +135,7 @@
     // a la tarjeta. Mudarlo al body lo deja libre y centrado.
     function attach(panel, box) {
       panel.__box = box;
+      if (box) { box.__panel = panel; }
       if (panel.dataset.moved === "1") { return; }
       panel.dataset.moved = "1";
       panel.classList.add("dl-modal");
@@ -169,6 +179,7 @@
     function openEpisode(btn) {
       var panel = panelOf(btn);
       var box = boxOf(btn);
+      if (!panel) { return; }        // un chip suelto sin caja no puede reventar
       openPanel(panel, box);
       panel.dataset.loaded = "1";
       panel.dataset.season = btn.dataset.season;
@@ -321,6 +332,9 @@
       go.dataset.page = o.page || ""; go.dataset.link = o.link || ""; go.dataset.title = o.title;
       go.dataset.quality = o.quality || ""; go.dataset.audio = o.audio || "";
       go.dataset.size = o.size || 0;
+      // Un paquete no lleva «T05E28» en el nombre ni se anota como un capítulo.
+      go.dataset.pack = o.pack ? "1" : "";
+      go.dataset.covers = o.covers || 0;
       row.appendChild(thumb); row.appendChild(main); row.appendChild(go);
       return row;
     }
@@ -453,7 +467,11 @@
         }
         if (orden === "tamano") { return (a.size || 0) - (b.size || 0) || seedsB - seedsA; }
         if (orden === "idioma") {
-          return (byAudio[a.audio || ""] || 3) - (byAudio[b.audio || ""] || 3) || seedsB - seedsA;
+          // `|| 3` convertía el 0 de «latino» en 3: empataba con «sin dato».
+          var posA = byAudio[a.audio || ""];
+          var posB = byAudio[b.audio || ""];
+          return ((posA === undefined ? 3 : posA) - (posB === undefined ? 3 : posB)) ||
+                 seedsB - seedsA;
         }
         if (orden === "reciente") { return (b.added || 0) - (a.added || 0) || seedsB - seedsA; }
         return seedsB - seedsA || (a.size || 0) - (b.size || 0);
@@ -600,7 +618,8 @@
         tmdb_id: box.dataset.tmdb || 0, kind: box.dataset.kind || "series", page: btn.dataset.page,
         link: btn.dataset.link || "",
         title: btn.dataset.title, quality: btn.dataset.quality, audio: btn.dataset.audio,
-        size: btn.dataset.size, season: panel.dataset.season || 0, episode: panel.dataset.episode || 0
+        size: btn.dataset.size, season: panel.dataset.season || 0, episode: panel.dataset.episode || 0,
+        pack: btn.dataset.pack || 0, covers: btn.dataset.covers || 0
       }).then(function (res) {
         status(panel, res.mensaje || (res.ok ? "Enviado." : "No se pudo enviar."), res.ok ? "dl-ok" : "dl-err");
         if (res.ok) {
@@ -637,6 +656,24 @@
       if ((b = ev.target.closest(".dl-again"))) { again(b); return; }
       if ((b = ev.target.closest(".dl-todos"))) { todoSwitch(b); return; }
       if ((b = ev.target.closest(".dl-go"))) { send(b); return; }
+    });
+
+    // Los dos controles que se pintaban y no hacían nada: el orden y la casilla
+    // de porno/hentai. Se recuerdan como los chips y repintan la lista.
+    document.addEventListener("change", function (ev) {
+      var t = ev.target;
+      if (!t || !t.classList) { return; }
+      if (t.classList.contains("dl-fselect")) {
+        FILTERS.orden = t.value;
+        saveFilters();
+        refresh(t.closest(".dl-panel"));
+        return;
+      }
+      if (t.classList.contains("dl-adult")) {
+        FILTERS.adulto = !!t.checked;
+        saveFilters();
+        refresh(t.closest(".dl-panel"));
+      }
     });
 
     document.addEventListener("keydown", function (ev) {

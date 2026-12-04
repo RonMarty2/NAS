@@ -393,6 +393,66 @@ def casos_descargas(fallos):
     revisa(una.get("pack") and not una.get("multi"),
            f"(q) un paquete de una sola temporada se marcó multi: {una}")
 
+    # (r) Prowlarr: si el enlace no es imán hay que pegarle la apikey. Esa rama
+    # usaba `urllib.parse` sin importar `urllib`: la primera vez que Ronald
+    # configurara Prowlarr (Fase C) reventaba con NameError y la fuente devolvía
+    # cero opciones sin decir por qué.
+    class _RespuestaProwlarr:
+        def get(self, *_a, **_k):
+            return self
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [{"title": "The Powerpuff Girls S05E28 1080p",
+                     "downloadUrl": "http://prowlarr:9696/1/download/abc",
+                     "infoUrl": "http://prowlarr:9696/1/details/abc",
+                     "seeders": 5, "leechers": 1, "size": 1234,
+                     "categories": [5000], "indexer": "Prueba"}]
+
+    from app import config as _cfg
+    from app import sources as _sources
+    _cfg.set("prowlarr_url", "http://prowlarr:9696")
+    _cfg.set("prowlarr_key", "clave")
+    _sesion = _sources._session
+    _sources._session = lambda: _RespuestaProwlarr()
+    try:
+        hallado = _sources.search_prowlarr("Powerpuff")
+    finally:
+        _sources._session = _sesion
+        _cfg.set("prowlarr_url", "")
+        _cfg.set("prowlarr_key", "")
+    revisa(bool(hallado) and "apikey=clave" in (hallado[0].get("link") or ""),
+           f"(r) Prowlarr no pegó la apikey en el enlace: {hallado}")
+
+    # (s) «Pegar enlace» con qBittorrent iba SIEMPRE a JDownloader: se comparaba
+    # la función `motor` con el texto "qbittorrent" (siempre falso), así que un
+    # imán terminaba como .crawljob y en el NAS decía «no encontré la carpeta».
+    visto = {}
+    _motor, _qb, _jd = downloads.motor, downloads.send_qbittorrent, downloads.send_crawljob
+    downloads.motor = lambda: "qbittorrent"
+    downloads.send_qbittorrent = lambda link, name="": visto.setdefault("qb", link) and {"ok": True}
+    downloads.send_crawljob = lambda link, name="": visto.setdefault("jd", link) and {"ok": True}
+    try:
+        downloads.send_link("magnet:?xt=urn:btih:" + "ab" * 20, "prueba")
+    finally:
+        downloads.motor, downloads.send_qbittorrent, downloads.send_crawljob = _motor, _qb, _jd
+    revisa("qb" in visto and "jd" not in visto,
+           f"(s) el enlace pegado no fue a qBittorrent: {visto}")
+
+    # (t) Una copia sin número en el nombre no se sabe qué capítulo es: sirve de
+    # último recurso, no puede ganarle a la copia de ESE capítulo.
+    raro = {"title": "The.Powerpuff.Girls.2016.1080p.WEB-DL", "season": None,
+            "episode": None, "size": 800 * 1024 ** 2, "seeds": 300, "audio": ""}
+    justo = {"title": "Las chicas superpoderosas - 5x28", "season": 5, "episode": 28,
+             "size": 800 * 1024 ** 2, "seeds": 2, "audio": ""}
+    for opcion in (raro, justo):
+        downloads._prepare(opcion, 5, 28, [])
+    elegido = downloads.order([raro, justo])[0]["title"]
+    revisa(elegido == justo["title"],
+           f"(t) la copia sin número le ganó a la del capítulo: {elegido}")
+
     # (j) Paquete de temporada: se reconoce, se etiqueta y no cuela en otra temporada.
     revisa(downloads._pack_of("The Big Bang Theory 3 Temporada") == 3, "(j) temporada en nombre")
     revisa(downloads._pack_of("Dark Season 2 1080p") == 2, "(j) season en nombre")

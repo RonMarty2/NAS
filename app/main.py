@@ -1128,7 +1128,8 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
                 item[key] = ficha[key]
         item["source"] = option.get("source") or "elitetorrent"
         item["source_label"] = option.get("source_label") or "EliteTorrent"
-        for key in ("seeds", "peers", "added", "link", "page", "sources", "pack", "covers"):
+        for key in ("seeds", "peers", "added", "link", "page", "sources", "pack", "covers",
+                    "multi"):
             if option.get(key) not in (None, "", 0):
                 item[key] = option[key]
         item["adulto"] = bool(option.get("adult")) or downloads.is_adult(
@@ -1152,10 +1153,15 @@ def download_search(tmdb_id: int = Form(0), season: int = Form(0), episode: int 
 def download_send(tmdb_id: int = Form(0), season: int = Form(0), episode: int = Form(0),
                   kind: str = Form("series"), page: str = Form(""), title: str = Form(""),
                   quality: str = Form(""), audio: str = Form(""), size: int = Form(0),
-                  link: str = Form("")):
+                  link: str = Form(""), pack: int = Form(0), covers: int = Form(0)):
     """Manda la opción elegida al descargador (JDownloader o qBittorrent)."""
     option = {"source": "elitetorrent", "page": page, "title": title, "quality": quality,
               "audio": audio, "size": size, "kind": kind, "link": link}
+    if pack:
+        # Lo que el panel ya sabía (es un paquete que cubre N huecos) no se pierde:
+        # sin esto el envío se anotaba como un capítulo y se le pegaba «T05E28».
+        option["pack"] = True
+        option["covers"] = int(covers or 0)
     return JSONResponse(downloads.send(option, kind=kind, tmdb_id=tmdb_id or None,
                                        season=season or None, episode=episode or None,
                                        link=link or None))
@@ -1665,7 +1671,9 @@ def downloads_page(request: Request):
     return templates.TemplateResponse(request, "descargas.html", {
         "request": request, "tabs": TABS, "active": "descargas", "page": "descargas",
         "tab_counts": db.pending_counts(), **_base_context(),
-        "motor": (config.get("descarga_motor") or "carpeta"),
+        # El que de verdad descarga, no el que dice el ajuste: `motor()` resuelve
+        # «carpeta» a qBittorrent cuando JDownloader no está.
+        "motor": downloads.motor(),
         "enviadas": [dict(r) for r in db.list_downloads(30)],
     })
 
