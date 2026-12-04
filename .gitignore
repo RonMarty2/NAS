@@ -15,3 +15,7 @@ venv/
 # Sistema
 .DS_Store
 Thumbs.db
+
+# restos de pruebas en la raiz (paginas/json bajados a mano)
+/*.html
+/*.json
