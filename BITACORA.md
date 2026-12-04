@@ -612,6 +612,50 @@ imagen nueva sale «🔧 Arreglar trackers» y «buscar otra opcion» en cada ta
   «Nuestro Sitio» quedo como «enviado» y nunca empezo; hay que levantar el contenedor en
   Container Manager y volver a mandarla.
 
+### Sesion 2026-12-04 (noche): auditoria del motor, el panel y las fuentes
+- **Auditoria en paralelo** (dos subagentes sobre `downloads/sources/feed_sources` y sobre
+  `main.py` + plantillas). 24 hallazgos; los que se vieron en la app viva o en el codigo se
+  arreglaron en el commit `8c82bc6`.
+- **«Pegar enlace» estaba muerto con qBittorrent:** `send_link` comparaba la *funcion* `motor`
+  con el texto `"qbittorrent"` (siempre falso), asi que todo iman/.torrent terminaba como
+  `.crawljob` para JDownloader y en el NAS decia «no encontre la carpeta». Son cuatro compares;
+  ahora `motor()`. Caso (s) del test.
+- **Prowlarr habria reventado al configurarlo:** `search_prowlarr` usaba `urllib.parse` sin
+  `import urllib` → `NameError` tragado por el `except` → «Prowlarr no tiene nada» para todo.
+  Importado y con caso (r), que le pega la apikey al enlace.
+- **El boton ⬇ de una tarjeta funcionaba una vez:** al mudarse el panel al `body`, `panelOf`
+  lo buscaba dentro de la tarjeta y no estaba → segundo clic muerto hasta recargar. La caja
+  recuerda su panel (`box.__panel`).
+- **En la ficha de serie el primer chip de capitulo reventaba:** `boxOf` no seguia
+  `data-dl-target` → `box` nulo → `box.dataset` sobre null. Ahora lo sigue, y `openEpisode`
+  se defiende.
+- **Dos controles de adorno:** «Ordenar:» y «Incluir porno/hentai» se pintaban y nadie los
+  escuchaba (no habia listener de `change`); ademas ordenar por «Idioma» ponia latino al
+  final (`0 || 3`). Los tres arreglados.
+- **La cache de fuentes se entregaba viva:** `_cached` copiaba la lista, no las opciones, y
+  `_prepare` les escribe encima → dos busquedas en paralelo compartian el mismo dict. Ahora
+  se copia cada opcion.
+- **La pantalla de fuentes decia «✖» a una fuente sana** (EliteTorrent es castellano y la
+  consulta de prueba va en ingles: siempre 0). Ahora distingue «encontro / contesto y no lo
+  tiene / no responde».
+- **Menores:** test del motor probaba el ajuste y no el motor que descarga; un lanzamiento
+  sin numero en el nombre ya no le gana a la copia del capitulo pedido (va despues); semillas y
+  tamanos ilegibles ya no pueden tumbar la busqueda; el lote abre 4 hilos, no uno por capitulo;
+  el `.crawljob` lleva milisegundos (dos envios en el mismo segundo se pisaban); el panel manda
+  `pack`/`covers` y el registro no miente; Buscar pinta el texto como texto (no HTML).
+- `tests/test_reconocimiento.py`: **139 bien, 0 mal**. `pyflakes` limpio en `app/`.
+- **Segunda pasada** (misma noche, otros dos subagentes sobre el diff y sobre el JS nuevo): sin
+  regresiones. Se cerraron tres cosas mas: el segundo clic en un capitulo de la ficha de serie
+  (`panelOf` no miraba `host.__panel`), tres handlers que desreferenciaban sin guarda
+  (`search`, `again`, `todoSwitch`) y `sin_numero` marcandose tambien en paquetes.
+- **Dos consecuencias de la regla nueva, para decidir:** (1) el idioma manda antes que el
+  paquete, asi que en un lote una copia suelta **latino** gana a un paquete **sin idioma
+  conocido**; (2) `#dlSeries` lleva `data-kind="episode"` (latente: si algun dia tiene boton
+  `.dl-open`, pediria una busqueda sin capitulo).
+- **Sin tocar (decision pendiente):** una serie COMPLETA no se puede bajar desde el panel (solo
+  lista huecos): Ronald pidio «todas las temporadas en ingles» y hoy no hay boton para eso.
+- **Pendiente:** reconstruir la imagen en el NAS (sigue en `147dc7d`; `main` va por `8c82bc6`).
+
 ### Sesion 2026-12-04 (tarde): el paquete le ganaba al capitulo
 - **Bug que vio Ronald:** «las chicas superpoderosas, todas las temporadas, no solo las que
   faltan». Pidio los 12 capitulos que le faltaban de la T5 y se le bajaba **la serie entera**

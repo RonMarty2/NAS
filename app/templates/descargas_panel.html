@@ -85,6 +85,8 @@
           if (host.classList.contains("dl-panel")) { return host; }
           var inner = host.querySelector(".dl-panel");
           if (inner) { return inner; }
+          // La ficha de serie: el panel ya se mudó al body y su caja lo recuerda.
+          if (host.__panel) { return host.__panel; }
         }
       }
       var box = node.closest && node.closest(".dl-box");
@@ -244,6 +246,7 @@
     function search(chip) {
       var panel = panelOf(chip);
       var box = boxOf(chip);
+      if (!panel || !box) { return; }
       panel.querySelectorAll(".dl-ep").forEach(function (b) { b.classList.toggle("on", b === chip); });
       panel.dataset.season = chip.dataset.season;
       panel.dataset.episode = chip.dataset.episode;
@@ -555,6 +558,7 @@
     function again(btn) {
       var panel = panelOf(btn);
       var box = boxOf(btn);
+      if (!panel || !box) { return; }
       var input = panel.querySelector(".dl-searchy input");
       runSearch(panel, box, (input && input.value) || "");
     }
@@ -562,6 +566,7 @@
     function todoSwitch(btn) {
       var panel = panelOf(btn);
       var box = boxOf(btn);
+      if (!panel || !box) { return; }
       var input = panel.querySelector(".dl-searchy input");
       runSearch(panel, box, (input && input.value) || "", btn.dataset.todos === "1");
     }

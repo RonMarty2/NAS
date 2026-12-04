@@ -480,8 +480,8 @@ def _prepare(option, season, episode, huecos=()):
             (option.get("size") or 0) > 4 * 1024 ** 3:
         option["pack"] = True
         option["size_pack"] = True
-    if not option.get("pack") and (option.get("season") is None or
-                                   option.get("episode") is None):
+    if not option.get("pack") and not is_pack(title) and (
+            option.get("season") is None or option.get("episode") is None):
         # Sin capítulo en el nombre y sin peso de paquete: no se sabe qué capítulo
         # es. Vale como último recurso, pero no puede ganarle a la copia de ESTE
         # capítulo (con «The.Powerpuff.Girls.2016.1080p.WEB-DL» se mandó la serie
