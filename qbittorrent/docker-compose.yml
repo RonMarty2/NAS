@@ -7,6 +7,10 @@ services:
       # root para no pelearse con permisos dentro del NAS (la app también corre así).
       - PUID=0
       - PGID=0
+      # Permisos abiertos: la app (otro contenedor) tiene que poder ENTRAR en las
+      # carpetas que crea qBittorrent. Con la umask por defecto, «La Niñera 3x14»
+      # quedó dentro de una carpeta que la app veía pero no podía abrir.
+      - UMASK=000
       - TZ=America/Mexico_City
       # Puerto de la página de qBittorrent (se abre en el navegador).
       - WEBUI_PORT=8085

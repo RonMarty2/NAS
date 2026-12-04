@@ -509,6 +509,27 @@ def casos_descargas(fallos):
     revisa(vistos == [pelicula],
            f"(v) qBittorrent solo debe aportar el archivo terminado y dentro: {vistos}")
 
+    # (w) Caso real (05-12-2026, foto de la pestaña Buscar): pulsar Bajar en algo
+    # que qBittorrent ya tenía daba «no aceptó la descarga: 409 Conflict». 409 es
+    # «ya lo tienes», no un fallo.
+    class _Sesion409:
+        headers = {"Referer": "http://qb:8085"}
+
+        def post(self, *_a, **_k):
+            r = _sources.requests.Response()
+            r.status_code = 409
+            raise _sources.requests.HTTPError("409 Conflict", response=r)
+
+    _sesion_qb, _prefs_qb = downloads._qb_session, downloads._qb_prefs
+    downloads._qb_session = lambda: (_Sesion409(), "")
+    downloads._qb_prefs = lambda session: None
+    try:
+        res = downloads.send_qbittorrent("magnet:?xt=urn:btih:" + "cd" * 20, "prueba")
+    finally:
+        downloads._qb_session, downloads._qb_prefs = _sesion_qb, _prefs_qb
+    revisa(res.get("ok") and "Ya estaba" in res.get("mensaje", ""),
+           f"(w) un 409 se contó como fallo: {res}")
+
     # (j) Paquete de temporada: se reconoce, se etiqueta y no cuela en otra temporada.
     revisa(downloads._pack_of("The Big Bang Theory 3 Temporada") == 3, "(j) temporada en nombre")
     revisa(downloads._pack_of("Dark Season 2 1080p") == 2, "(j) season en nombre")

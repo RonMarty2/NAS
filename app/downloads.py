@@ -1248,6 +1248,14 @@ def send_qbittorrent(link, name=None, category="nas-organizer"):
         r = session.post(session.headers["Referer"] + "/api/v2/torrents/add", timeout=20,
                          data=datos)
         r.raise_for_status()
+    except requests.HTTPError as exc:
+        # 409 = ese torrent ya está en qBittorrent. No es un fallo: es «ya lo
+        # tenías». Antes se veía «qBittorrent no aceptó la descarga: 409» al
+        # pulsar Bajar en algo que ya estaba bajando o bajado.
+        codigo = getattr(getattr(exc, "response", None), "status_code", 0)
+        if codigo == 409:
+            return {"ok": True, "mensaje": "Ya estaba en qBittorrent: no se mandó otra vez."}
+        return {"ok": False, "mensaje": f"qBittorrent no aceptó la descarga: {exc}"}
     except requests.RequestException as exc:
         return {"ok": False, "mensaje": f"qBittorrent no aceptó la descarga: {exc}"}
     # qBittorrent responde 200 con «Ok.» o «Fails.»: el código no basta. Antes un
