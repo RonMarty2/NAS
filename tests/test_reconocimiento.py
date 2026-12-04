@@ -485,6 +485,30 @@ def casos_descargas(fallos):
     revisa(_health.search_name("/v/series/Serie.S01E02_Algo.mkv") == "Serie S01E02 Algo",
            f"(u) nombre para buscar otra copia: {_health.search_name('/v/S.S01E02_A.mkv')}")
 
+    # (v) Caso real (05-12-2026, «La Niñera 3x14»): qBittorrent bajó el capítulo
+    # dentro de una carpeta que la app puede atravesar pero no LISTAR, así que
+    # `os.walk` no la veía y el archivo nunca llegaba a la bandeja. Los nombres
+    # los da qBittorrent: hay que probarlos uno por uno.
+    from app import watcher as _watcher
+    carpeta = os.path.join(TMP, "descargas", "The.Nanny.S03E14[TGx]")
+    os.makedirs(carpeta, exist_ok=True)
+    pelicula = os.path.join(carpeta, "The.Nanny.S03E14.mkv")
+    with open(pelicula, "wb") as fh:
+        fh.write(b"x" * 2048)
+    _qb_list = downloads.qb_list
+    _qb_files = downloads.qb_files
+    downloads.qb_list = lambda category="nas-organizer": {"ok": True, "items": [
+        {"hash": "h1", "progress": 100, "content_path": carpeta},
+        {"hash": "h2", "progress": 40, "content_path": carpeta},
+        {"hash": "h3", "progress": 100, "content_path": "/otra/cosa"}]}
+    downloads.qb_files = lambda h: ["The.Nanny.S03E14.mkv"] if h == "h1" else ["x.mkv"]
+    try:
+        vistos = _watcher._desde_qbittorrent(os.path.join(TMP, "descargas"))
+    finally:
+        downloads.qb_list, downloads.qb_files = _qb_list, _qb_files
+    revisa(vistos == [pelicula],
+           f"(v) qBittorrent solo debe aportar el archivo terminado y dentro: {vistos}")
+
     # (j) Paquete de temporada: se reconoce, se etiqueta y no cuela en otra temporada.
     revisa(downloads._pack_of("The Big Bang Theory 3 Temporada") == 3, "(j) temporada en nombre")
     revisa(downloads._pack_of("Dark Season 2 1080p") == 2, "(j) season en nombre")

@@ -1294,6 +1294,23 @@ def qb_tracker_state(session, info_hash):
     }
 
 
+def qb_files(info_hash):
+    """Los archivos de un torrent (nombres relativos a su raíz), según qBittorrent.
+
+    Sirve para cuando la carpeta que creó qBittorrent no se puede LISTAR desde la
+    app (permisos): el recorrido no la ve, pero los nombres sí se pueden pedir.
+    """
+    session, _error = _qb_session()
+    if not session or not info_hash:
+        return []
+    try:
+        datos = session.get(session.headers["Referer"] + "/api/v2/torrents/files",
+                            timeout=10, params={"hash": info_hash}).json()
+    except (requests.RequestException, ValueError):
+        return []
+    return [row.get("name") or "" for row in datos if isinstance(row, dict)]
+
+
 def _archivo_visible(content_path):
     """¿La app ve el archivo/carpeta que qBittorrent dice haber guardado?
 

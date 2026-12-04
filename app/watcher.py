@@ -445,6 +445,38 @@ def _now():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _desde_qbittorrent(root):
+    """Archivos terminados según qBittorrent que el recorrido no ve.
+
+    Caso real (05-12-2026): «La Niñera 3x14» bajó entero a
+    `/volume1/descargas/The.Nanny…[TGx]/` y nunca llegó a la bandeja. La carpeta
+    se podía ATRAVESAR (os.path.exists daba True) pero no LISTAR, así que
+    `os.walk` no entraba y el escaneo decía «141 archivos, nada nuevo».
+    qBittorrent sí sabe los nombres: se prueban uno por uno, y `stat` no necesita
+    poder listar la carpeta.
+    """
+    from . import downloads
+    datos = downloads.qb_list()
+    if not datos.get("ok"):
+        return []
+    raiz = os.path.normcase(os.path.normpath((root or "").rstrip("/") or "/"))
+    salida = []
+    for t in datos.get("items") or []:
+        if (t.get("progress") or 0) < 100:
+            continue
+        base = t.get("content_path") or ""
+        # normpath/normcase: vale igual con «/» (NAS) que con «\» (pruebas en Windows).
+        dentro = os.path.normcase(os.path.normpath(base)) if base else ""
+        if not base or not (dentro == raiz or dentro.startswith(raiz + os.sep)):
+            continue
+        if os.path.isdir(base):
+            for rel in downloads.qb_files(t.get("hash")):
+                salida.append(os.path.join(base, rel))
+        else:
+            salida.append(base)
+    return salida
+
+
 def scan_once():
     """Recorre la carpeta de descargas una vez. Devuelve nº de archivos vistos."""
     root = config.get("downloads_dir")
@@ -459,6 +491,14 @@ def scan_once():
             if _process_file(os.path.join(dirpath, f)) is not None:
                 nuevos += 1
             seen += 1
+    # Segunda pasada por la lista de qBittorrent: una carpeta que no se puede
+    # listar es invisible para os.walk aunque el archivo esté ahí.
+    for path in _desde_qbittorrent(root):
+        if not path or not os.path.isfile(path):
+            continue
+        if _process_file(path) is not None:
+            nuevos += 1
+        seen += 1
     # Reintenta metadatos de lo que quedó pendiente sin reconocer (una sola pasada).
     refresh_pending_metadata()
     # Avisa si llegaron descargas nuevas para revisar.
