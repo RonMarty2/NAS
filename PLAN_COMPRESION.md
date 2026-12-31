@@ -98,3 +98,11 @@ errores y estado (en curso, interrumpido, listo para revisar, confirmado, restau
 - Primero las 9 candidatas SDR de más de 15 Mbps (216 GB). HDR necesita su propia prueba; Dolby Vision y las que ya son HEVC no se tocan.
 - La original se reemplaza solo si coinciden duración, audios y subtítulos y la calidad medida pasa. Falta que Ronald decida cómo se borran las originales.
 - Si se corta, sigue desde donde quedó. Tarea de Windows, no un proceso de la ventana, con avance visible y botón de parar.
+## Duro de matar (1988): copia LIVIANA hecha y subida (31-12-2026, 19:25)
+- Archivo: video/peliculas/Duro de matar (1988)/Duro de matar (1988) - LIVIANA.mkv, con su .nfo (título «Duro de matar - LIVIANA»). 20.264.257.535 bytes (18,9 GiB) contra 44.593.879.056 (41,5): 55 % menos. La original no se tocó. Libres en el NAS: 86,5 GB.
+- Comprobado: huella igual a la de la portátil; duración 7.930,56 s; audio inglés DTS-HD y español; 22 subtítulos; se abre entera. Parecido (VMAF) en 5 pedazos: 94,6 a 99,2; el peor 1 %, de 89,9 a 94,5.
+- La original viene dañada (dos tramos vacíos, 64 KB y ~475 KB). En 0:05:53 la copia deja la imagen quieta 2 s (48 cuadros menos) y el audio inglés tiene 2 fallas que también están en la original. En 0:27:09 la original ya salta 4 cuadros.
+- Leer con h264_cuvid para rescatar esos cuadros NO sirve: salen con manchas. Usar la lectura normal.
+- Tiempos: copiar 23 min por cable directo (192.168.100.216; por Tailscale se trabó dos veces, causa sin comprobar), comparar 8, convertir 27, controlar 10, subir 6, huella en el NAS 14.
+- Programas: herramientas_compresion/. Están escritos para esta película (nombres, tamaño y cuadros fijos); convertir.py quedó con h264_cuvid: quitarlo.
+- DECIDE RONALD: verla en su tele y decir si seguimos con otras. No borrar ninguna original sin su sí.
