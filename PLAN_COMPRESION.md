@@ -90,3 +90,11 @@ errores y estado (en curso, interrumpido, listo para revisar, confirmado, restau
 - Elegido CQ 19. Final estimado, unos 18 GB con inglés DTS-HD, español y todos los subtítulos. Un solo trozo: no es la película entera.
 - Aprendido: con `-b:v 0` solo, el codificador se queda en 9,9 Mbps aunque se pida más calidad. Hay que poner `-maxrate 60M -bufsize 120M`. No comprobé si el piloto de noviembre tenía ese tope.
 - La copia desde el NAS va por Tailscale a 3-4 MB/s, a tirones (unas 3 horas). Por la red de casa pide usuario y contraseña: lo pone Ronald.
+
+## Automático, de fondo (Ronald, 31-12)
+«si sale bien lo que estamos haciendo con la película, supongo que automatizarás eso para que la PC o la portátil lo hagan de manera en el fondo, sin que estorbe y así reducir el espacio de la NAS»
+- EMPIEZA solo cuando él vea la primera en su tele y la apruebe. SIN CONSTRUIR.
+- Corre en la portátil, de a una, con el regulador y por el cable directo. En la PC grande no: él la usa y pidió ahí solo lo ligero.
+- Primero las 9 candidatas SDR de más de 15 Mbps (216 GB). HDR necesita su propia prueba; Dolby Vision y las que ya son HEVC no se tocan.
+- La original se reemplaza solo si coinciden duración, audios y subtítulos y la calidad medida pasa. Falta que Ronald decida cómo se borran las originales.
+- Si se corta, sigue desde donde quedó. Tarea de Windows, no un proceso de la ventana, con avance visible y botón de parar.
