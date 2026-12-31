@@ -83,3 +83,10 @@ errores y estado (en curso, interrumpido, listo para revisar, confirmado, restau
 3. Dónde verlo: A) pestaña en el panel del NAS (recomendada) / B) programa aparte en el PC
    (ya existe `pc_auditor`, sin base de datos local en esta carpeta).
 4. Empezar por el piloto: sí/no.
+
+## Copia completa de «Duro de matar» en la PORTÁTIL (31-12-2026, EN CURSO; pedido de Ronald por PADRE)
+- La original NO se toca. Trabajo en la portátil: LOCALAPPDATA, carpeta Temp, peli_duro (copiar.py se retoma; avance en copiar.txt).
+- RTX 3070 Laptop, trozo de 40 s en el minuto 3:20: CQ 19 = 13,3 Mbps (original 32,8), VMAF 97,4, peor 1 % 94,0; CQ 17 = 17,4 Mbps, 97,8 y 94,7. Convierte a 4 veces el tiempo real: unos 33 min la película.
+- Elegido CQ 19. Final estimado, unos 18 GB con inglés DTS-HD, español y todos los subtítulos. Un solo trozo: no es la película entera.
+- Aprendido: con `-b:v 0` solo, el codificador se queda en 9,9 Mbps aunque se pida más calidad. Hay que poner `-maxrate 60M -bufsize 120M`. No comprobé si el piloto de noviembre tenía ese tope.
+- La copia desde el NAS va por Tailscale a 3-4 MB/s, a tirones (unas 3 horas). Por la red de casa pide usuario y contraseña: lo pone Ronald.
