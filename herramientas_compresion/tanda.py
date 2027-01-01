@@ -14,6 +14,11 @@ PELIS = [("nezha", "peliculas/Ne Zha (2019)/", ["2", "3"]), ("deadpool", "pelicu
 LISTA = json.loads((B / "lista.json").read_text(encoding="utf-8")); C = 32 << 20; candado = threading.RLock()
 def tope(m): return min(m["tam"] * .4, 12e9)  # peso maximo aceptado
 FPS = {"nezha": 24}
+# TANDA 2 («tanda.py 2», 01-01-2027): lista en tanda2.json; todos los audios; si queda en mas del 60 % o ahorra menos de 4 GB se salta; NO quita ninguna copia de la portatil: pueden ser la unica
+DOS = [x["clave"] for x in json.loads((B / "tanda2.json").read_text(encoding="utf-8"))] if sys.argv[1:] == ["2"] else []
+if DOS:
+    LISTA = json.loads((B / "tanda2.json").read_text(encoding="utf-8")); PELIS = [(x["clave"], x["ruta"], x["audios"]) for x in LISTA]; FPS = {x["clave"]: x["fps"] for x in LISTA}
+    def tope(m): return min(m["tam"] * .6, m["tam"] - 4e9, 12e9)  # decision de la ventana PADRE (01-01-2027): pasa con 60 % o menos y si ahorra 4 GB o mas; la calidad no cambia
 # Lectura con la tarjeta: solo la que se comprobo cuadro por cuadro igual a la del procesador (01-01-2027, 7 trozos, 3.360 cuadros)
 def lee_con(k): return ["-hwaccel", "cuda"] if k == "marcianos" else []
 class Parar(Exception): pass
@@ -62,7 +67,7 @@ def traer(k, m):
     d = B / k; o = d / "original.mkv"; r = V + m["ruta"]; tam = m["tam"]; e = est(k); fallos = 0
     if not e.get("huella"):
         while (ya := o.stat().st_size // C * C if o.exists() and o.stat().st_size < tam else tam if o.exists() else 0) < tam:
-            if shutil.disk_usage(B).free - (tam - ya) < 60e9 + sum(tope(M[x]) for x in M if not (est(x).get("convertida") or est(x).get("apartada"))): avance("copia", f"{k}: espero espacio"); mira(d); time.sleep(60); continue
+            if shutil.disk_usage(B).free - (tam - ya) < 60e9 + sum(tope(M[x]) for x in M if not (est(x).get("convertida") or est(x).get("apartada")) and (not DOS or x == k or (B / x / "original.mkv").exists())): avance("copia", f"{k}: espero espacio"); mira(d); time.sleep(60); continue
             t0 = u = time.time(); n = ya; p = s.Popen(SSH + [f"dd if={shlex.quote(r)} bs=32M skip={ya // C} 2>/dev/null"], stdin=s.DEVNULL, stdout=s.PIPE)
             try:
                 with open(o, "r+b" if o.exists() else "wb") as g:
@@ -89,13 +94,15 @@ def revisar(k, m):
 def video(q): return ["-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "uhq", "-profile:v", "main10", "-pix_fmt", "p010le", "-rc", "vbr", "-cq", str(q), "-b:v", "0", "-maxrate", "60M", "-bufsize", "120M", "-spatial-aq", "1", "-temporal-aq", "1", "-rc-lookahead", "32", "-bf", "4", "-b_ref_mode", "middle", "-multipass", "fullres",
                          "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"]
 def parecido(d, a, b, log):  # a y b: opciones de entrada de la version y de la original
-    g = "setpts=N/24/TB,format=yuv420p10le"; corre([*a, *b, "-lavfi", f"[0:v]{g}[a];[1:v]{g}[b];[a][b]libvmaf=n_threads=10:n_subsample=4:log_fmt=json:log_path={log}", "-an", "-sn", "-f", "null", "-"], d, que="parecido")
+    # mismo reloj en las dos: con relojes distintos el redondeo comparaba cada cuadro con el anterior (Watchmen, 01-01: 64 en vez de 97)
+    g = "settb=1/24000,setpts=N*1000,format=yuv420p10le"; corre([*a, *b, "-lavfi", f"[0:v]{g}[a];[1:v]{g}[b];[a][b]libvmaf=n_threads=10:n_subsample=4:log_fmt=json:log_path={log}", "-an", "-sn", "-f", "null", "-"], d, que="parecido")
     return [(x["metrics"]["vmaf"], x["frameNum"]) for x in json.loads((d / log).read_text())["frames"]]
-def arranque(d, t):  # los tiempos de las dos difieren unos ms: un salto fijo puede caer entre ambos y comparar cuadros corridos (Jedi, 01-01: 48 en vez de 94)
-    def lee(f): return sorted(float(x) for x in re.findall(r"[\d.]+", sonda(d / f, "-select_streams", "v:0", "-read_intervals", f"{max(0, t-15):.3f}%{t+2:.3f}", "-show_entries", "packet=pts_time", "-of", "csv=p=0")))
-    o = next(x for x in lee("original.mkv") if x >= t); l = min(lee("liviana.mkv"), key=lambda x: abs(x - o))
-    if abs(l - o) > .02: raise Apartar(f"los tiempos no calzan: {o:.3f} y {l:.3f}")
-    return min(o, l) - .01
+PTS = {}
+def arranque(d, t):  # mismo numero de cuadro en las dos, contado desde el comienzo: un salto fijo comparaba cuadros corridos (Jedi, 01-01: 48 en vez de 94)
+    if d.name not in PTS: PTS[d.name] = [sorted(float(x) for x in re.findall(r"^[\d.]+", sonda(d / f, "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"), re.M)) for f in ("liviana.mkv", "original.mkv")]
+    l, o = PTS[d.name]; n = next(i for i, x in enumerate(o) if x >= t)
+    if len(l) != len(o) or abs(l[n] - o[n]) > .1: raise Apartar(f"los cuadros no calzan: {len(l)} y {len(o)}, {l[n]:.3f} y {o[n]:.3f}")
+    return [["-ss", f"{max(0, x[n] - (x[n] - x[n-1]) * .4):.4f}", "-t", "20", "-i"] for x in (l, o)]
 def resumen(v): v = sorted(v); return sum(v) / len(v), v[len(v) // 100]
 def escenas(d, dur):  # 6 repartidas, 2 de mas peso y 2 oscuras, de 20 s
     L = [("rep", dur * (i + .5) / 6) for i in range(6)]; pes, luz, t = {}, {}, 0
@@ -122,6 +129,12 @@ def probar(k, m, auds):
         for a in auds:
             if a.endswith("n"): x[int(a[:-1])] = min(x[int(a[:-1])], int(dur * 1536000 / 8))
         est(k, otros=sum(x.values()))
+    if not est(k).get("corta"):  # prueba corta: 6 trozos repartidos con la calidad aprobada; si ni asi baja al tope, no se gastan horas (Watchmen, 01-01)
+        (d / "m").mkdir(exist_ok=True); pb = 0; J6 = [(i, t) for i, (nom, t) in enumerate(L) if nom == "rep"]
+        for i, t in J6: avance("video", f"{k}: prueba corta de peso, trozo {i+1} de {len(J6)}"); corre(["-ss", f"{t:.3f}", "-t", "20", "-i", "original.mkv", "-map", "0:v:0", "-an", "-sn", "-map_chapters", "-1", "-fps_mode", "passthrough", *video(24), f"m/c_{i}.mkv"], d, que="prueba corta"); pb += (d / f"m/c_{i}.mkv").stat().st_size
+        g = (pb / (20 * len(J6)) * dur + est(k)["otros"]) / 1e9; fps = round(est(k)["cuadros"] / dur, 1); x = f"{g:.1f} GB ({g*1e9/m['tam']*100:.0f} % de la original), {fps} cuadros por segundo"; di(f"{k}: prueba corta: {x}")
+        if g * 1e9 > tope(m): raise Apartar(f"no conviene (pide 60 % o menos y ahorrar 4 GB): quedaria en {x}")
+        est(k, corta=x)
     def una(q):
         if str(q) in R: return R[str(q)]["bien"]
         todo, peso = [], 0; (d / "m").mkdir(exist_ok=True); peor = (101, "")
@@ -137,7 +150,7 @@ def probar(k, m, auds):
         if q is None: raise Apartar("ni con CQ 18 llega al parecido pedido")
         if una(q + 1): q += 1
     gb = R[str(q)]["gb"]; est(k, cq=q)
-    if gb * 1e9 > tope(m): raise Apartar(f"cumple con CQ {q}, pero pesaria {gb:.1f} GB, mas del tope de {tope(m)/1e9:.1f} (40 % de la original, maximo 12)")
+    if gb * 1e9 > tope(m): raise Apartar(f"cumple con CQ {q}, pero pesaria {gb:.1f} GB, mas del tope de {tope(m)/1e9:.1f}")
     di(f"{k}: ELEGIDO CQ {q}, unos {gb:.1f} GB")
     i = int(re.search(r"trozo (\d+)", R[str(q)]["peor"][1])[1]); n = int(R[str(q)]["peor"][1].split()[-1]); t = L[i][1]; f = f"select=eq(n\\,{n})"  # foto del peor cuadro: arriba la original
     corre(["-ss", f"{t:.3f}", "-t", "20", "-i", "original.mkv", "-i", f"m/{q}_{i}.mkv", "-lavfi", f"[0:v]{f}[a];[1:v]{f}[b];[a][b]vstack", "-frames:v", "1", "-fps_mode", "passthrough", "peor.png"], d, que="foto")
@@ -158,7 +171,7 @@ def convertir(k, m, auds):
         cu, er = corre(["-hwaccel", "cuda", "-i", "liviana.mkv", "-map", "0:v:0", "-map", "0:a", "-fps_mode", "passthrough", "-f", "null", "-"], d, "video", dur, "controlando"); (d / "errores.txt").write_text("\n".join(er), encoding="utf-8")
         v = []; por = []
         for i in range(5):
-            t = ["-ss", f"{arranque(d, dur*(i+.7)/5.6):.3f}", "-t", "20", "-i"]; x = [a for a, _ in parecido(d, [*t, "liviana.mkv"], [*t, "original.mkv"], f"final_{i}.json")]; v += x; por.append("%.1f/%.1f" % resumen(x))
+            tl, to = arranque(d, dur*(i+.7)/5.6); x = [a for a, _ in parecido(d, [*tl, "liviana.mkv"], [*to, "original.mkv"], f"final_{i}.json")]; v += x; por.append("%.1f/%.1f" % resumen(x))
         pr, p1 = resumen(v); df = float(n["format"]["duration"]); tam = f.stat().st_size; mal = []
         if norm(quiero) != norm(hay): mal.append(f"pistas distintas: {hay}")
         if abs(df - dur) > .6: mal.append(f"dura {df:.2f} y no {dur:.2f}")
@@ -196,12 +209,12 @@ def subir(k, m):
     est(k, subida=time.strftime("%d-%m %H:%M"), ids=len(ids), espera=""); di(f"{k}: EN EL NAS, {tam/1e9:.2f} GB de {m['tam']/1e9:.1f}; fichas {len(ids)}; libres {libre_nas()/1e9:.0f} GB")
 
 def anotar():  # tabla de avance dentro de PLAN_COMPRESION.md
-    I, F = "<!-- TANDA INICIO -->", "<!-- TANDA FIN -->"; fil = []
+    I, F = ("<!-- TANDA2 INICIO -->", "<!-- TANDA2 FIN -->") if DOS else ("<!-- TANDA INICIO -->", "<!-- TANDA FIN -->"); fil = []
     for k, r, _ in PELIS:
         e = est(k); m = M[k]; pr = e.get("pruebas", {}).get(str(e.get("cq")), {})
         paso = "EN EL NAS " + e["subida"] if e.get("subida") else "APARTADA: " + e["apartada"] if e.get("apartada") else "FALLA: " + e["falla"] if e.get("falla") else e.get("espera") or ("convertida" if e.get("convertida") else f"elegido CQ {e['cq']}" if e.get("cq") else "copiada" if e.get("huella") else "por copiar")
         fil.append(f"| {r.split('/')[1]} | {m['tam']/1e9:.1f} | {e['tam']/1e9:.1f} | {e.get('cq','')} | {'/'.join(map(str,e.get('vmaf',[])))} | {pr.get('prom','')}/{pr.get('peor1','')} | {e.get('danos','')} | {paso} |" if e.get("tam") else f"| {r.split('/')[1]} | {m['tam']/1e9:.1f} |  | {e.get('cq','')} |  | {pr.get('prom','')}/{pr.get('peor1','')} | {e.get('danos','')} | {paso} |")
-    t = "\n".join([I, "## TANDA «LIVIANA» (avance automatico, " + time.strftime("%d-%m-%Y %H:%M") + ")", "Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Local/Temp/pelis8 (tanda.txt). Para seguir si se corto: correr tanda.py otra vez. No borra ninguna original.", "", "| Pelicula | Original GB | Liviana GB | CQ | Parecido final (prom/peor 1 %) | En la prueba dificil | Avisos de dano | Estado |", "|---|---|---|---|---|---|---|---|", *fil, F])
+    t = "\n".join([I, f"## TANDA {2 if DOS else 1} «LIVIANA» (avance automatico, " + time.strftime("%d-%m-%Y %H:%M") + ")", "Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Local/Temp/pelis8 (tanda.txt). Para seguir si se corto: correr tanda.py otra vez (la 2: tanda.py 2). No borra ninguna original.", "", "| Pelicula | Original GB | Liviana GB | CQ | Parecido final (prom/peor 1 %) | En la prueba dificil | Avisos de dano | Estado |", "|---|---|---|---|---|---|---|---|", *fil, F])
     with candado:
         x = PLAN.read_text(encoding="utf-8"); x = re.sub(re.escape(I) + ".*?" + re.escape(F), lambda _: t, x, flags=re.S) if I in x else x.rstrip() + "\n\n" + t + "\n"; q = PLAN.with_suffix(".tmp"); q.write_text(x, encoding="utf-8"); os.replace(q, PLAN)
 

@@ -124,6 +124,18 @@ Ronald vio la LIVIANA (18,9 GB) y dijo «se ven identicos». Quiere más liviana
 
 - 01-01, falsa alarma en Jedi: el control final daba 48 en un tramo porque las dos versiones arrancaban en cuadros distintos (sus tiempos difieren 11 ms). tanda.py ahora busca el mismo cuadro en las dos antes de comparar; la exigencia no cambió. Si un tramo sale muy bajo y los demás bien, mirar eso primero.
 
+## TANDA 2 (Ronald 01-01-2027, 15:45: «¿no se puede hacer más películas? siento que tenemos muchas con mucho peso»)
+Medido hoy en \\RONNAS\video\peliculas: 230 archivos, 1.247 GB (incluye las 6 originales por borrar y sus livianas). Nada se borra sin su sí.
+- A) Normales (1080p H.264 con bitrate alto), 13 / 152 GB, de mayor a menor: Watchmen Ultimate 16,5; El hombre araña 2 15,3; Coco 13,5; Mentiras verdaderas 13,2; El hombre araña 3 12,2; Juegos diabólicos (1982) 11,6; Thunderbolts 11,4; Spider-Man A través del Spider-Verso 11,4; Ne Zha 2 11,1; Alien vs. Depredador (2004) 10,0; Poltergeist Activity 9,0; Fairy Tail Dragon Cry 8,7; Inframundo 3 8,1. Cálculo sin probar: quedarían en unos 60 GB.
+- B) 4K con HDR10, 3 / 135 GB: La Odisea (2026) 91,8 (70,9 Mbps); Superman (2025) 24,8; Scary Movie (2026) 18,4. Primero una muestra de La Odisea que conserve 4K, 10 bits y los datos HDR.
+- NO tocar: Mortal Kombat II y Evil Dead En llamas (Dolby Vision: se pierde); las que ya están en HEVC 1080p (Terminator, Caracortada); las de menos de unos 10 Mbps: ganan poco.
+
+## REGLA DE RONALD PARA LAS ORIGINALES (01-01-2027)
+«Si ya se transformó, si ya se redució el peso y está bien, entonces la película original debe borrarse, tiene que borrarse». Vale para la tanda 2 y las siguientes: cuando la liviana está en el NAS, con la huella igual, la duración igual y el control aprobado, se borra del NAS ese archivo original sin volver a preguntarle, y se le cuenta. Lo borra PADRE. Si un control falla, no se borra.
+- 01-01-2027: BORRADAS del NAS las 6 originales de la primera tanda (158,9 GB), comprobando tamaño, duración y liviana. Sus copias en la portátil (Temp/pelis8) se guardan hasta que Ronald diga.
+
+- ÚNICA COPIA de las 6 originales de la tanda 1 (borradas del NAS el 01-01): portátil, AppData/Local/peliculas_originales_UNICA_COPIA. Es el mismo archivo que Temp/pelis8/<nombre>/original.mkv, con dos nombres. NO limpiar hasta que Ronald lo diga.
+
 <!-- TANDA INICIO -->
 ## TANDA «LIVIANA» (avance automatico, 01-01-2027 14:25)
 Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Local/Temp/pelis8 (tanda.txt). Para seguir si se corto: correr tanda.py otra vez. No borra ninguna original.
@@ -137,3 +149,19 @@ Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Loca
 | Duna (2021) | 31.5 | 3.9 | 24 | 94.48/90.36 | 95.37/89.61 | 0 | EN EL NAS 01-01 13:13 |
 | El regreso del Jedi (1983) | 43.6 | 8.7 | 24 | 95.7/89.57 | 95.05/90.89 | 0 | EN EL NAS 01-01 14:25 |
 <!-- TANDA FIN -->
+
+**Tope de la tanda 2 (01-01-2027, decision de la ventana PADRE, no de Ronald):** una pelicula pasa si el calculo queda en 60 % o menos de la original y ahorra al menos 4 GB. Antes pedia la mitad, tope que puso la misma ventana. La calidad aprobada por Ronald (CQ 24) y los controles no cambian. Mentiras (51 %) entra; Watchmen (82 %) sigue fuera.
+
+<!-- TANDA2 INICIO -->
+## TANDA 2 «LIVIANA» (avance automatico, 01-01-2027 18:00)
+Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Local/Temp/pelis8 (tanda.txt). Para seguir si se corto: correr tanda.py otra vez (la 2: tanda.py 2). No borra ninguna original.
+
+| Pelicula | Original GB | Liviana GB | CQ | Parecido final (prom/peor 1 %) | En la prueba dificil | Avisos de dano | Estado |
+|---|---|---|---|---|---|---|---|
+| Watchmen, los vigilantes - Ultimate Edition (2009) | 16.5 |  |  |  | / | 0 | APARTADA: bajaba solo al 82 %, viene a 60 cuadros por segundo; la original se queda como esta |
+| Mentiras verdaderas (1994) | 13.2 | 7.0 | 24 | 98.98/94.6 | 98.22/92.37 | 0 | EN EL NAS 01-01 17:58 |
+| Thunderbolts (2025) | 11.4 |  | 24 |  | 96.4/92.13 | 0 | elegido CQ 24 |
+| Spider-Man - A través del Spider-Verso (2023) | 11.4 |  |  |  | / | 0 | copiada |
+| Ne Zha 2 - El Renacer del Alma (2025) | 11.1 |  |  |  | / | 0 | copiada |
+| Inframundo 3 - La rebelión de los Lycans (2009) | 8.1 |  |  |  | / | 0 | copiada |
+<!-- TANDA2 FIN -->
