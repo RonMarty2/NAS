@@ -13,6 +13,9 @@ PELIS = [("nezha", "peliculas/Ne Zha (2019)/", ["2", "3"]), ("deadpool", "pelicu
          ("duna", "peliculas/Duna (2021)/", ["2", "3"]), ("jedi", "peliculas/El regreso del Jedi (1983)/", ["2", "3"])]
 LISTA = json.loads((B / "lista.json").read_text(encoding="utf-8")); C = 32 << 20; candado = threading.RLock()
 def tope(m): return min(m["tam"] * .4, 12e9)  # peso maximo aceptado
+FPS = {"nezha": 24}
+# Lectura con la tarjeta: solo la que se comprobo cuadro por cuadro igual a la del procesador (01-01-2027, 7 trozos, 3.360 cuadros)
+def lee_con(k): return ["-hwaccel", "cuda"] if k == "marcianos" else []
 class Parar(Exception): pass
 class Apartar(Exception): pass
 
@@ -40,8 +43,8 @@ def corre(c, d, quien="", dur=0, que=""):  # corre ffmpeg en d, con el regulador
             for l in p.stdout:
                 mira(d)
                 if l.startswith("frame="): cu = int(l[6:])
-                elif l.startswith("out_time_us=") and l[12:].strip().isdigit() and dur and time.time() - u > 15:
-                    u = time.time(); x = int(l[12:]) / 1e6; v = x / (u - t0); avance(quien, f"{d.name}: {que} {x/dur*100:.0f} % | {v:.1f}x | faltan {(dur-x)/max(v,.01)/60:.0f} min")
+                elif l.startswith("progress=") and dur and cu and time.time() - u > 15:  # por cuadros: out_time se congela con los subtitulos
+                    u = time.time(); x = cu / FPS.get(d.name, 24000 / 1001); v = x / (u - t0); avance(quien, f"{d.name}: {que} {x/dur*100:.0f} % | {v:.1f}x | faltan {(dur-x)/max(v,.01)/60:.0f} min")
         except BaseException: p.kill(); p.wait(); raise
         p.wait()
     e = [x for x in err.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip() and "monotonically" not in x]; err.unlink()
@@ -59,7 +62,7 @@ def traer(k, m):
     d = B / k; o = d / "original.mkv"; r = V + m["ruta"]; tam = m["tam"]; e = est(k); fallos = 0
     if not e.get("huella"):
         while (ya := o.stat().st_size // C * C if o.exists() and o.stat().st_size < tam else tam if o.exists() else 0) < tam:
-            if shutil.disk_usage(B).free - (tam - ya) < 75e9: avance("copia", f"{k}: espero espacio (quedarian menos de 75 GB)"); mira(d); time.sleep(60); continue
+            if shutil.disk_usage(B).free - (tam - ya) < 60e9 + sum(tope(M[x]) for x in M if not (est(x).get("convertida") or est(x).get("apartada"))): avance("copia", f"{k}: espero espacio"); mira(d); time.sleep(60); continue
             t0 = u = time.time(); n = ya; p = s.Popen(SSH + [f"dd if={shlex.quote(r)} bs=32M skip={ya // C} 2>/dev/null"], stdin=s.DEVNULL, stdout=s.PIPE)
             try:
                 with open(o, "r+b" if o.exists() else "wb") as g:
@@ -77,8 +80,10 @@ def traer(k, m):
         if not hn: raise RuntimeError("el NAS no dio la huella")
         if hn[0].lstrip("\\") != hl: o.rename(d / "original_MALA.mkv"); raise RuntimeError("huella distinta: se copia de nuevo")
         est(k, huella=hl, vacios_64k=vac); di(f"{k}: copiada, huella igual, tramos vacios de 64 KB: {vac}")
+def revisar(k, m):
+    d = B / k
     if not est(k).get("cuadros"):  # lectura completa: cuadros, danos y luz por tramo
-        cu, er = corre(["-i", "original.mkv", "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null", "-", "-map", "0:v:0", "-vf", "select=not(mod(n\\,120)),scale=320:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=luz.txt", "-fps_mode", "passthrough", "-f", "null", "-"], d, "copia", m["dur"], "buscando danos")
+        cu, er = corre([*lee_con(k), "-i", "original.mkv", "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null", "-", "-map", "0:v:0", "-vf", "select=not(mod(n\\,120)),scale=320:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=luz.txt", "-fps_mode", "passthrough", "-f", "null", "-"], d, "danos", m["dur"], "buscando danos")
         (d / "danos.txt").write_text("\n".join(er), encoding="utf-8"); est(k, cuadros=cu, danos=len(er)); di(f"{k}: {cu} cuadros, avisos de dano en la original: {len(er)}")
 
 def video(q): return ["-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "uhq", "-profile:v", "main10", "-pix_fmt", "p010le", "-rc", "vbr", "-cq", str(q), "-b:v", "0", "-maxrate", "60M", "-bufsize", "120M", "-spatial-aq", "1", "-temporal-aq", "1", "-rc-lookahead", "32", "-bf", "4", "-b_ref_mode", "middle", "-multipass", "fullres",
@@ -117,7 +122,7 @@ def probar(k, m, auds):
         todo, peso = [], 0; (d / "m").mkdir(exist_ok=True); peor = (101, "")
         for i, (nom, t) in enumerate(L):
             avance("video", f"{k}: prueba CQ {q}, trozo {i+1} de {len(L)}"); f = f"m/{q}_{i}.mkv"; ent = ["-ss", f"{t:.3f}", "-t", "20", "-i", "original.mkv"]
-            corre([*ent, "-map", "0:v:0", "-an", "-sn", "-map_chapters", "-1", "-fps_mode", "passthrough", *video(q), f], d, que="prueba"); v = parecido(d, ["-i", f], ent, f"v_{q}_{i}.json")
+            corre([*lee_con(k), *ent, "-map", "0:v:0", "-an", "-sn", "-map_chapters", "-1", "-fps_mode", "passthrough", *video(q), f], d, que="prueba"); v = parecido(d, ["-i", f], ent, f"v_{q}_{i}.json")
             todo += [a for a, _ in v]; peso += (d / f).stat().st_size if nom == "rep" else 0; a, n = min(v); peor = min(peor, (a, f"trozo {i} ({nom}, {t/60:.1f} min) cuadro {n}"))
         pr, p1 = resumen(todo); gb = (peso / 120 * dur + est(k)["otros"]) / 1e9; R[str(q)] = dict(prom=round(pr, 2), peor1=round(p1, 2), gb=round(gb, 2), bien=pr >= 93 and p1 >= 85, peor=peor); est(k, pruebas=R)
         di(f"{k}: CQ {q}: parecido {pr:.1f}, peor 1 % {p1:.1f}, {gb:.1f} GB ({gb*1e9/m['tam']*100:.0f} %) {'cumple' if R[str(q)]['bien'] else 'NO cumple'}"); return R[str(q)]["bien"]
@@ -136,7 +141,7 @@ def convertir(k, m, auds):
     d = B / k; e = est(k); dur = m["dur"]; f = d / "liviana.mkv"
     if not e.get("controlada"):
         if not e.get("convertida"):
-            c = ["-i", "original.mkv", "-map", "0:v:0"]
+            c = [*lee_con(k), "-i", "original.mkv", "-map", "0:v:0"]
             for a in auds: c += ["-map", "0:" + a.strip("n")]
             c += ["-map", "0:s?", "-map_metadata", "0", "-map_chapters", "0", "-fps_mode", "passthrough", *video(e["cq"]), "-c:a", "copy", "-c:s", "copy", "-disposition:a", "0", "-disposition:a:0", "default", "-max_muxing_queue_size", "9999"]
             for i, a in enumerate(auds):
@@ -209,14 +214,21 @@ if __name__ == "__main__":
     except OSError: sys.exit("ya esta corriendo")
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # no dormirse mientras viva este programa
     for k, _, _ in PELIS: (B / k).mkdir(exist_ok=True); est(k, inicio=est(k).get("inicio") or time.strftime("%d-%m %H:%M"))
-    traida = {k: threading.Event() for k in M}; bien = {}
+    traida = {k: threading.Event() for k in M}; en_disco = {k: threading.Event() for k in M}; bien = {}; copiada = {}
     def copias():
         try:
             for k, _, _ in PELIS:
-                bien[k] = bool(est(k).get("apartada") or est(k).get("subida")) or intenta(k, traer); traida[k].set(); anotar()
+                copiada[k] = bool(est(k).get("apartada") or est(k).get("subida")) or intenta(k, traer); en_disco[k].set(); anotar()
+        except Parar: pass
+        finally: [x.set() for x in en_disco.values()]
+    def revisiones():
+        try:
+            for k, _, _ in PELIS:
+                en_disco[k].wait(); mira(B / "x")
+                bien[k] = bool(est(k).get("apartada") or est(k).get("subida")) or bool(copiada.get(k)) and intenta(k, revisar); traida[k].set()
         except Parar: pass
         finally: [x.set() for x in traida.values()]
-    h = threading.Thread(target=copias, daemon=True); h.start(); anotar()
+    h = threading.Thread(target=copias, daemon=True); h.start(); h2 = threading.Thread(target=revisiones, daemon=True); h2.start(); anotar()
     try:
         for k, _, auds in PELIS:
             traida[k].wait(); mira(B / "x")
@@ -226,5 +238,5 @@ if __name__ == "__main__":
                 if intenta(k, convertir, auds): intenta(k, subir)
             anotar(); di(f"{k}: FIN")
         di("TANDA TERMINADA")
-    except Parar: di("PARADA a pedido"); h.join(60)
+    except Parar: di("PARADA a pedido"); h.join(60); h2.join(60)
     anotar()
