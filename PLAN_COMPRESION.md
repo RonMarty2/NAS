@@ -153,14 +153,14 @@ Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Loca
 **Tope de la tanda 2 (01-01-2027, decision de la ventana PADRE, no de Ronald):** una pelicula pasa si el calculo queda en 60 % o menos de la original y ahorra al menos 4 GB. Antes pedia la mitad, tope que puso la misma ventana. La calidad aprobada por Ronald (CQ 24) y los controles no cambian. Mentiras (51 %) entra; Watchmen (82 %) sigue fuera.
 
 <!-- TANDA2 INICIO -->
-## TANDA 2 «LIVIANA» (avance automatico, 01-01-2027 18:00)
+## TANDA 2 «LIVIANA» (avance automatico, 01-01-2027 18:46)
 Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Local/Temp/pelis8 (tanda.txt). Para seguir si se corto: correr tanda.py otra vez (la 2: tanda.py 2). No borra ninguna original.
 
 | Pelicula | Original GB | Liviana GB | CQ | Parecido final (prom/peor 1 %) | En la prueba dificil | Avisos de dano | Estado |
 |---|---|---|---|---|---|---|---|
 | Watchmen, los vigilantes - Ultimate Edition (2009) | 16.5 |  |  |  | / | 0 | APARTADA: bajaba solo al 82 %, viene a 60 cuadros por segundo; la original se queda como esta |
 | Mentiras verdaderas (1994) | 13.2 | 7.0 | 24 | 98.98/94.6 | 98.22/92.37 | 0 | EN EL NAS 01-01 17:58 |
-| Thunderbolts (2025) | 11.4 |  | 24 |  | 96.4/92.13 | 0 | elegido CQ 24 |
+| Thunderbolts (2025) | 11.4 | 4.9 | 24 | 97.34/91.49 | 96.4/92.13 | 0 | EN EL NAS 01-01 18:46 |
 | Spider-Man - A través del Spider-Verso (2023) | 11.4 |  |  |  | / | 0 | copiada |
 | Ne Zha 2 - El Renacer del Alma (2025) | 11.1 |  |  |  | / | 0 | copiada |
 | Inframundo 3 - La rebelión de los Lycans (2009) | 8.1 |  |  |  | / | 0 | copiada |
