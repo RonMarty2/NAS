@@ -91,6 +91,11 @@ def video(q): return ["-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "uhq", "-p
 def parecido(d, a, b, log):  # a y b: opciones de entrada de la version y de la original
     g = "setpts=N/24/TB,format=yuv420p10le"; corre([*a, *b, "-lavfi", f"[0:v]{g}[a];[1:v]{g}[b];[a][b]libvmaf=n_threads=10:n_subsample=4:log_fmt=json:log_path={log}", "-an", "-sn", "-f", "null", "-"], d, que="parecido")
     return [(x["metrics"]["vmaf"], x["frameNum"]) for x in json.loads((d / log).read_text())["frames"]]
+def arranque(d, t):  # los tiempos de las dos difieren unos ms: un salto fijo puede caer entre ambos y comparar cuadros corridos (Jedi, 01-01: 48 en vez de 94)
+    def lee(f): return sorted(float(x) for x in re.findall(r"[\d.]+", sonda(d / f, "-select_streams", "v:0", "-read_intervals", f"{max(0, t-15):.3f}%{t+2:.3f}", "-show_entries", "packet=pts_time", "-of", "csv=p=0")))
+    o = next(x for x in lee("original.mkv") if x >= t); l = min(lee("liviana.mkv"), key=lambda x: abs(x - o))
+    if abs(l - o) > .02: raise Apartar(f"los tiempos no calzan: {o:.3f} y {l:.3f}")
+    return min(o, l) - .01
 def resumen(v): v = sorted(v); return sum(v) / len(v), v[len(v) // 100]
 def escenas(d, dur):  # 6 repartidas, 2 de mas peso y 2 oscuras, de 20 s
     L = [("rep", dur * (i + .5) / 6) for i in range(6)]; pes, luz, t = {}, {}, 0
@@ -153,7 +158,7 @@ def convertir(k, m, auds):
         cu, er = corre(["-hwaccel", "cuda", "-i", "liviana.mkv", "-map", "0:v:0", "-map", "0:a", "-fps_mode", "passthrough", "-f", "null", "-"], d, "video", dur, "controlando"); (d / "errores.txt").write_text("\n".join(er), encoding="utf-8")
         v = []; por = []
         for i in range(5):
-            t = ["-ss", f"{dur*(i+.7)/5.6:.3f}", "-t", "20", "-i"]; x = [a for a, _ in parecido(d, [*t, "liviana.mkv"], [*t, "original.mkv"], f"final_{i}.json")]; v += x; por.append("%.1f/%.1f" % resumen(x))
+            t = ["-ss", f"{arranque(d, dur*(i+.7)/5.6):.3f}", "-t", "20", "-i"]; x = [a for a, _ in parecido(d, [*t, "liviana.mkv"], [*t, "original.mkv"], f"final_{i}.json")]; v += x; por.append("%.1f/%.1f" % resumen(x))
         pr, p1 = resumen(v); df = float(n["format"]["duration"]); tam = f.stat().st_size; mal = []
         if norm(quiero) != norm(hay): mal.append(f"pistas distintas: {hay}")
         if abs(df - dur) > .6: mal.append(f"dura {df:.2f} y no {dur:.2f}")

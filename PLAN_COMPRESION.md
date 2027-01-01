@@ -122,8 +122,10 @@ Ronald vio la LIVIANA (18,9 GB) y dijo «se ven identicos». Quiere más liviana
 - Conserva el salto de 2 s en 0:05:53, que viene del daño de la original.
 - CERRADO el 01-01-2027: original y LIVIANA 1 borradas del NAS por PADRE; restos de la portátil (58 GB) borrados con el sí de Ronald. Antes decía: FALTA el plan de limpieza y su sí a la lista exacta. Hasta entonces no borrar original, LIVIANA 1 ni la copia local de la portátil (Temp/peli_duro).
 
+- 01-01, falsa alarma en Jedi: el control final daba 48 en un tramo porque las dos versiones arrancaban en cuadros distintos (sus tiempos difieren 11 ms). tanda.py ahora busca el mismo cuadro en las dos antes de comparar; la exigencia no cambió. Si un tramo sale muy bajo y los demás bien, mirar eso primero.
+
 <!-- TANDA INICIO -->
-## TANDA «LIVIANA» (avance automatico, 01-01-2027 13:17)
+## TANDA «LIVIANA» (avance automatico, 01-01-2027 14:25)
 Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Local/Temp/pelis8 (tanda.txt). Para seguir si se corto: correr tanda.py otra vez. No borra ninguna original.
 
 | Pelicula | Original GB | Liviana GB | CQ | Parecido final (prom/peor 1 %) | En la prueba dificil | Avisos de dano | Estado |
@@ -133,5 +135,5 @@ Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Loca
 | ¡Marcianos al ataque! (1996) | 22.1 | 5.2 | 24 | 97.6/95.06 | 97.31/94.34 | 0 | EN EL NAS 01-01 10:40 |
 | Quiero Matar a mi Jefe 2 (2014) | 25.7 | 4.5 | 24 | 97.28/94.29 | 96.65/93.64 | 0 | EN EL NAS 01-01 11:58 |
 | Duna (2021) | 31.5 | 3.9 | 24 | 94.48/90.36 | 95.37/89.61 | 0 | EN EL NAS 01-01 13:13 |
-| El regreso del Jedi (1983) | 43.6 |  | 24 |  | 95.05/90.89 | 0 | elegido CQ 24 |
+| El regreso del Jedi (1983) | 43.6 | 8.7 | 24 | 95.7/89.57 | 95.05/90.89 | 0 | EN EL NAS 01-01 14:25 |
 <!-- TANDA FIN -->
