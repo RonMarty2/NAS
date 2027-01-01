@@ -123,7 +123,7 @@ Ronald vio la LIVIANA (18,9 GB) y dijo «se ven identicos». Quiere más liviana
 - CERRADO el 01-01-2027: original y LIVIANA 1 borradas del NAS por PADRE; restos de la portátil (58 GB) borrados con el sí de Ronald. Antes decía: FALTA el plan de limpieza y su sí a la lista exacta. Hasta entonces no borrar original, LIVIANA 1 ni la copia local de la portátil (Temp/peli_duro).
 
 <!-- TANDA INICIO -->
-## TANDA «LIVIANA» (avance automatico, 01-01-2027 10:44)
+## TANDA «LIVIANA» (avance automatico, 01-01-2027 12:07)
 Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Local/Temp/pelis8 (tanda.txt). Para seguir si se corto: correr tanda.py otra vez. No borra ninguna original.
 
 | Pelicula | Original GB | Liviana GB | CQ | Parecido final (prom/peor 1 %) | En la prueba dificil | Avisos de dano | Estado |
@@ -131,7 +131,7 @@ Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Loca
 | Ne Zha (2019) | 14.6 | 4.7 | 22 | 96.78/90.42 | / | 0 | EN EL NAS 31-12 22:42 |
 | Deadpool (2016) | 21.4 | 5.6 | 24 | 97.66/91.37 | 96.46/88.54 | 0 | EN EL NAS 01-01 09:49 |
 | ¡Marcianos al ataque! (1996) | 22.1 | 5.2 | 24 | 97.6/95.06 | 97.31/94.34 | 0 | EN EL NAS 01-01 10:40 |
-| Quiero Matar a mi Jefe 2 (2014) | 25.7 |  | 24 |  | 96.65/93.64 | 0 | elegido CQ 24 |
-| Duna (2021) | 31.5 |  |  |  | / | 0 | copiada |
-| El regreso del Jedi (1983) | 43.6 |  |  |  | / |  | por copiar |
+| Quiero Matar a mi Jefe 2 (2014) | 25.7 | 4.5 | 24 | 97.28/94.29 | 96.65/93.64 | 0 | EN EL NAS 01-01 11:58 |
+| Duna (2021) | 31.5 |  | 24 |  | 95.37/89.61 | 0 | elegido CQ 24 |
+| El regreso del Jedi (1983) | 43.6 |  |  |  | / | 0 | copiada |
 <!-- TANDA FIN -->
