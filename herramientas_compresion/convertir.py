@@ -2,8 +2,8 @@
 import hashlib, json, math, os, re, subprocess, sys, threading, time
 from pathlib import Path
 A = Path(__file__).parent; os.chdir(A)
-N, F = "Duro de matar (1988) 1080p DTSHD-MA.mkv", "Duro de matar (1988) 1080p HEVC CQ19 DTSHD-MA.mkv"
-C, TAM, CUADROS, DUR = 32 << 20, 44593879056, 190138, 7930.56
+N, F = "Duro de matar (1988) 1080p DTSHD-MA.mkv", "liviana2.mkv"
+C, TAM, CUADROS, DUR = 32 << 20, 44593879056, 190092, 7930.56
 SSH = ["ssh", "-i", str(Path.home() / ".ssh/id_ed25519_nas"), "-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "StrictHostKeyChecking=yes", "-o", "HostKeyAlias=100.112.204.87", "RND261190@192.168.100.216"]
 sys.path.insert(0, "C:/Users/lmigu/SynologyDrive/_AGENTES_CENTRAL/herramientas"); import regulador_pc
 # Registra mensaje con hora en pantalla y en convertir.txt.
@@ -52,7 +52,7 @@ if not Path("igual.txt").exists():
     if hl != hr or Path(N).stat().st_size != TAM: di(f"FALLA: huella distinta local={hl} nas={hr} {err.strip()}"); sys.exit(1)
     Path("igual.txt").write_text(hl + "\n", encoding="utf-8")
 # 3. Convertir con ffmpeg NVENC HEVC 10-bit e informar avance cada 15 s.
-cmd_conv = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-c:v", "h264_cuvid", "-i", N, "-map", "0:v:0", "-map", "0:1", "-map", "0:3", "-map", "0:s", "-map_metadata", "0", "-map_chapters", "0", "-fps_mode", "passthrough", "-c:v", "hevc_nvenc", "-preset", "p7", "-tune", "hq", "-profile:v", "main10", "-pix_fmt", "p010le", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-maxrate", "60M", "-bufsize", "120M", "-spatial-aq", "1", "-temporal-aq", "1", "-rc-lookahead", "32", "-bf", "4", "-b_ref_mode", "middle", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-c:a", "copy", "-c:s", "copy", "-max_muxing_queue_size", "9999", F]
+cmd_conv = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-i", N, "-map", "0:v:0", "-map", "0:2", "-map", "0:3", "-map", "0:s", "-map_metadata", "0", "-map_chapters", "0", "-fps_mode", "passthrough", "-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "uhq", "-profile:v", "main10", "-pix_fmt", "p010le", "-rc", "vbr", "-cq", "24", "-b:v", "0", "-maxrate", "60M", "-bufsize", "120M", "-spatial-aq", "1", "-temporal-aq", "1", "-rc-lookahead", "32", "-bf", "4", "-b_ref_mode", "middle", "-multipass", "fullres", "-disposition:a:0", "default", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-c:a", "copy", "-c:s", "copy", "-max_muxing_queue_size", "9999", F]
 t0, ult = time.monotonic(), 0.0
 with open("ffmpeg_err.txt", "w", encoding="utf-8") as ef:
     p = suave(subprocess.Popen(cmd_conv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=ef, text=True, encoding="utf-8", errors="replace", creationflags=0x4000))
@@ -73,7 +73,7 @@ jn, jf = sonda(N), sonda(F)
 dur_f = float(jf["format"]["duration"])
 aud = lambda ss: [(s.get("codec_name"), tags(s).get("language"), s.get("channels"), tags(s).get("title")) for s in ss]
 sub = lambda ss: [(s.get("codec_name"), tags(s).get("language")) for s in ss]
-aud_n, aud_f = aud([s for s in jn["streams"] if s.get("index") in (1, 3)]), aud([s for s in jf["streams"] if s.get("codec_type") == "audio"])
+aud_n, aud_f = aud([s for s in jn["streams"] if s.get("index") in (2, 3)]), aud([s for s in jf["streams"] if s.get("codec_type") == "audio"])
 sub_n, sub_f = sub([s for s in jn["streams"] if s.get("codec_type") == "subtitle"]), sub([s for s in jf["streams"] if s.get("codec_type") == "subtitle"])
 pistas_ok, cuadros, errores = (aud_f == aud_n and sub_f == sub_n), 0, 0
 p = suave(subprocess.Popen(["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-stats", "-hwaccel", "cuda", "-i", F, "-map", "0:v", "-map", "0:a", "-fps_mode", "passthrough", "-f", "null", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=0x4000))

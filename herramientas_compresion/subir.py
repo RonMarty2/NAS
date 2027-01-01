@@ -2,7 +2,7 @@
 import hashlib, os, re, subprocess as s, sys, threading, time
 from pathlib import Path
 os.chdir(Path(__file__).parent)
-D = "/volume1/video/peliculas/Duro de matar (1988)"; F = "Duro de matar (1988) 1080p HEVC CQ19 DTSHD-MA.mkv"; L = "primera.mkv"; PRO = F[:-4] + ".subiendo"
+D = "/volume1/video/peliculas/Duro de matar (1988)"; F = "Duro de matar (1988) - LIVIANA 2.mkv"; L = "liviana2.mkv"; PRO = F[:-4] + ".subiendo"
 SSH = ["ssh", "-i", str(Path.home() / ".ssh/id_ed25519_nas"), "-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "StrictHostKeyChecking=yes", "-o", "HostKeyAlias=100.112.204.87", "RND261190@192.168.100.216"]
 def di(t): print(time.strftime("%H:%M:%S"), t, flush=True); Path("subir.txt").write_text(time.strftime("%H:%M:%S ") + t + "\n", encoding="utf-8")
 def nas(c): r = s.run(SSH + [c], capture_output=True, text=True, stdin=s.DEVNULL); return r.returncode, r.stdout.strip(), r.stderr[-200:]
@@ -26,5 +26,5 @@ if p.wait(): di("FALLA al subir"); sys.exit(1)
 di("comparando huella en el NAS"); alla = nas(f"nice -n 19 sha256sum '{D}/{PRO}'")[1].split()[0]; h.join()
 print("CONTROL cuadros", con["cuadros"], "errores", con["err"], flush=True)
 if alla != H.hexdigest(): di("FALLA: huella distinta; queda con nombre provisional"); sys.exit(1)
-if con["cuadros"] != 190092 or any("dca" not in e for e in con["err"]): di("HUELLA IGUAL, pero revisar los errores antes del nombre final"); sys.exit(2)
+if con["cuadros"] != 190092 or any("monotonically" not in e for e in con["err"]): di("HUELLA IGUAL, pero revisar los errores antes del nombre final"); sys.exit(2)
 r = nas(f"mv -n '{D}/{PRO}' '{D}/{F}' && ls -la '{D}'/*.mkv && df -B1 --output=avail /volume1 | tail -1"); print(r[1], r[2]); di("SUBIDA y huella igual " + alla[:16])

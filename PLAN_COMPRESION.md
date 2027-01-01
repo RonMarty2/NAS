@@ -106,3 +106,11 @@ errores y estado (en curso, interrumpido, listo para revisar, confirmado, restau
 - Tiempos: copiar 23 min por cable directo (192.168.100.216; por Tailscale se trabó dos veces, causa sin comprobar), comparar 8, convertir 27, controlar 10, subir 6, huella en el NAS 14.
 - Programas: herramientas_compresion/. Están escritos para esta película (nombres, tamaño y cuadros fijos); convertir.py quedó con h264_cuvid: quitarlo.
 - DECIDE RONALD: verla en su tele y decir si seguimos con otras. No borrar ninguna original sin su sí.
+
+## REGLA para elegir el peso (Ronald, 31-12-2026, por PADRE)
+Ronald vio la LIVIANA (18,9 GB) y dijo «se ven identicos». Quiere más liviana, «7 o 6 puede ser el punto dulce», y «acepto ciertas bajadas de calidad […] pero tampoco algo inaceptable horrible». El peso lo decidimos nosotros.
+- La más liviana que, en 24 trozos de 40 s repartidos, dé parecido (VMAF) promedio de 93 o más y peor 1 % de 85 o más, y que a tamaño normal no muestre bloques, bandas en lo oscuro ni caras lavadas. Se acepta perder un poco de grano.
+- Apuntar a unos 7 GB. No bajar a 5 GB si se nota a la vista. No pasar de 10 GB sin avisar.
+- Audio: inglés DDP 5.1 (no el DTS-HD) y español; todos los subtítulos. En esta película eso pesa unos 2,2 GB.
+- La copia local de la original NO se borra hasta que Ronald apruebe la versión final (31-12: se borró antes y hubo que traerla otra vez; borrada por programa no pasa por la papelera).
+- Receta elegida (31-12): hevc_nvenc p5, tune uhq, CQ 24, multipass fullres; da lo mismo que p7 y tarda 0,8 h en vez de 1,1. Medida en 24 trozos con p7: 95,8 y 87,8. Programas en herramientas_compresion/ (traer.py, medir.py, convertir.py, subir.py). x265 medium CRF 20 conserva mejor el grano en lo oscuro, pero tarda 4,2 h y pesa ~1 GB mas.
