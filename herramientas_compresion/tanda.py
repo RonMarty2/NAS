@@ -121,7 +121,7 @@ def probar(k, m, auds):
             todo += [a for a, _ in v]; peso += (d / f).stat().st_size if nom == "rep" else 0; a, n = min(v); peor = min(peor, (a, f"trozo {i} ({nom}, {t/60:.1f} min) cuadro {n}"))
         pr, p1 = resumen(todo); gb = (peso / 120 * dur + est(k)["otros"]) / 1e9; R[str(q)] = dict(prom=round(pr, 2), peor1=round(p1, 2), gb=round(gb, 2), bien=pr >= 93 and p1 >= 85, peor=peor); est(k, pruebas=R)
         di(f"{k}: CQ {q}: parecido {pr:.1f}, peor 1 % {p1:.1f}, {gb:.1f} GB ({gb*1e9/m['tam']*100:.0f} %) {'cumple' if R[str(q)]['bien'] else 'NO cumple'}"); return R[str(q)]["bien"]
-    if una(24): q = 28 if una(26) and una(28) else 27 if R["26"]["bien"] and una(27) else 26 if R["26"]["bien"] else 25 if una(25) else 24
+    if una(24): q = 24  # no mas apretada que la que Ronald aprobo en su tele: con 26 el humo de Ne Zha mostro bloques aunque los numeros cumplian
     else:
         q = next((q for q in (22, 20, 18) if una(q)), None)
         if q is None: raise Apartar("ni con CQ 18 llega al parecido pedido")
