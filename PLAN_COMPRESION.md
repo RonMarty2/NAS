@@ -114,3 +114,24 @@ Ronald vio la LIVIANA (18,9 GB) y dijo «se ven identicos». Quiere más liviana
 - Audio: inglés DDP 5.1 (no el DTS-HD) y español; todos los subtítulos. En esta película eso pesa unos 2,2 GB.
 - La copia local de la original NO se borra hasta que Ronald apruebe la versión final (31-12: se borró antes y hubo que traerla otra vez; borrada por programa no pasa por la papelera).
 - Receta elegida (31-12): hevc_nvenc p5, tune uhq, CQ 24, multipass fullres; da lo mismo que p7 y tarda 0,8 h en vez de 1,1. Medida en 24 trozos con p7: 95,8 y 87,8. Programas en herramientas_compresion/ (traer.py, medir.py, convertir.py, subir.py). x265 medium CRF 20 conserva mejor el grano en lo oscuro, pero tarda 4,2 h y pesa ~1 GB mas.
+
+## LIVIANA 2, HECHA (31-12-2026, 21:24)
+- En el NAS: Duro de matar (1988) - LIVIANA 2.mkv y su .nfo. 8.044.209.284 bytes (7,5 GiB): 82 % menos que la original. Libres: 78,4 GB.
+- Comprobado: huella igual; 7.930,56 s; 190.092 cuadros; inglés y español DDP 5.1; 22 subtítulos; se abre entera. 3 avisos de orden de tiempo al comienzo del control, ninguna falla de imagen.
+- Parecido (VMAF) en 5 pedazos: promedio 93,1 a 98,6. El peor 1 % da 81,8 en 1:10:00 y 82,0 en 2:01:40, bajo la meta de 85: son 2 cuadros de 160 medidos en cada uno. Mirados: la piel se ve más lisa (menos grano), sin bloques.
+- Conserva el salto de 2 s en 0:05:53, que viene del daño de la original.
+- Ronald la aprobó el 31-12 (relevado por PADRE). FALTA el plan de limpieza y su sí a la lista exacta. Hasta entonces no borrar original, LIVIANA 1 ni la copia local de la portátil (Temp/peli_duro).
+
+<!-- TANDA INICIO -->
+## TANDA «LIVIANA» (avance automatico, 31-12-2026 21:57)
+Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Local/Temp/pelis8 (tanda.txt). Para seguir si se corto: correr tanda.py otra vez. No borra ninguna original.
+
+| Pelicula | Original GB | Liviana GB | CQ | Parecido final (prom/peor 1 %) | En la prueba dificil | Avisos de dano | Estado |
+|---|---|---|---|---|---|---|---|
+| Ne Zha (2019) | 14.6 |  |  |  | / | 0 | copiada |
+| Deadpool (2016) | 21.4 |  |  |  | / |  | por copiar |
+| ¡Marcianos al ataque! (1996) | 22.1 |  |  |  | / |  | por copiar |
+| Quiero Matar a mi Jefe 2 (2014) | 25.7 |  |  |  | / |  | por copiar |
+| Duna (2021) | 31.5 |  |  |  | / |  | por copiar |
+| El regreso del Jedi (1983) | 43.6 |  |  |  | / |  | por copiar |
+<!-- TANDA FIN -->
