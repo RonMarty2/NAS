@@ -171,3 +171,13 @@ Ronald pidió convertir también aquí. Solo sin Dota: `tanda_pc.py` corta todo 
 - Son de esta PC el segundo y el tercer filme del hombre arácnido y el de Pixar de 2017 (claves arana2, arana3 y coco). La portátil no las toma.
 - Tarea de Windows «Peliculas livianas PC (sin Dota)». Avance: AppData/Local/peliculas_pc/avance.txt. Parar: crear ahí el archivo PARAR.
 - No borra originales. Al terminar cada una, PADRE comprueba y borra según la regla de Ronald.
+- 01-01 22:31: arana2 DESCARTADA: quedaba en 9,4 GB (61 % de la original; el límite es 60 %). Su original sigue igual en el NAS.
+- 01-01 23:00: Ronald pidió apagar las dos PC. Aquí se termina coco y la tanda para; al prender e iniciar sesión sigue sola con arana3.
+
+## TANDA DE LA PORTÁTIL: CÓMO SEGUIR (01-01-2027, 23:05)
+Ronald pidió apagar las dos PC. Aquí se termina La Odisea y la tanda para; NO sigue sola al prender.
+- Para seguir: borrar `AppData/Local/Temp/pelis8/PARAR` y correr, desde esa carpeta, `Python314 -B -X utf8 herramientas_compresion/tanda.py 2`. Lo hecho no se repite.
+- Siguen, en orden: Spider-Verso, Ne Zha 2, Inframundo 3 (ya copiadas), Juegos diabólicos, Alien vs. Depredador, Poltergeist Activity y Fairy Tail Dragon Cry. Lista de respaldo: `herramientas_compresion/tanda2.json`. Sus originales siguen en el NAS.
+- Si Windows limpia Temp, solo hay que volver a copiarlas; no se pierde nada.
+- Con el sí de Ronald (01-01, 22:36) se borraron de la portátil las 8 originales cuya liviana está en el NAS: Deadpool, Duna, El regreso del Jedi, Quiero matar a mi jefe 2, Marcianos al ataque, Ne Zha, Mentiras verdaderas y Thunderbolts. De esas ya no hay original.
+- La original de La Odisea no se borra hasta que Ronald vea la liviana en su tele. Superman y Scary Movie esperan eso.

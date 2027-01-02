@@ -176,6 +176,8 @@ def ejecutar_paso(k, fn, *a, limpiar_liviana=False):
             esperar_sin_dota()
 
 def procesar_pelicula(k, titulo, plan):
+    if (BASE / k / "estado.json").exists() and (tanda.est(k).get("apartada") or tanda.est(k).get("subida")):
+        avance_pc(k, "saltada: ya terminada o descartada antes"); return
     motivo = en_portatil_o_plan(titulo, plan)
     if motivo: avance_pc(k, f"saltada: {motivo}"); return
     m = buscar_en_nas(titulo)
