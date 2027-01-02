@@ -89,27 +89,5 @@
    "2",
    "3"
   ]
- },
- {
-  "clave": "poltergeist",
-  "ruta": "peliculas/Poltergeist Activity (2015)/Poltergeist Activity (2015).mkv",
-  "tam": 9034497593,
-  "dur": 6053.28,
-  "fps": 23.976023976023978,
-  "audios": [
-   "1",
-   "2",
-   "3"
-  ]
- },
- {
-  "clave": "fairytail",
-  "ruta": "peliculas/Fairy Tail Dragon Cry (2017)/Fairy Tail Dragon Cry (2017).mkv",
-  "tam": 8670253088,
-  "dur": 5063.061,
-  "fps": 23.976023976023978,
-  "audios": [
-   "2"
-  ]
  }
 ]

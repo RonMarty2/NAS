@@ -1,0 +1,42 @@
+def peso_antes(k, m, auds):  # mide el peso final con 6 trozos traidos del NAS, antes de copiar la pelicula entera
+    d = B / k; e = est(k); o = d / "original.mkv"; dur = m["dur"]; t = d / "t"; r = V + m["ruta"]
+    if e.get("previa") or e.get("huella") or e.get("cq") or (o.exists() and o.stat().st_size == m["tam"]): return
+    shutil.rmtree(t, ignore_errors=True); t.mkdir(exist_ok=True)
+    try:
+        pb = 0; cub = 0.0; x = {}; idx = None
+        for i in range(6):
+            T = dur * (i + .5) / 6; f = t / f"trozo_{i}.mkv"; mira(d); avance("copia", f"{k}: peso con trozos, trayendo {i+1} de 6")
+            with open(f, "wb") as g:
+                p = s.Popen(SSH + [f"nice -n 19 /var/packages/CodecPack/target/bin/ffmpeg41 -v error -nostdin -copyts -ss {T:.3f} -i {shlex.quote(r)} -map 0 -map -0:d -map -0:t -c copy -to {T + 26:.3f} -f matroska -"], stdin=s.DEVNULL, stdout=g, stderr=s.DEVNULL)
+                try:
+                    while True:
+                        try: p.wait(2); break
+                        except s.TimeoutExpired: mira(d)
+                except BaseException: p.kill(); p.wait(); raise
+            if p.returncode or not f.exists() or f.stat().st_size == 0: raise RuntimeError(f"trozo {i} vacio o cortado (codigo {p.returncode})")
+            st = float(sonda(f, "-show_entries", "format=start_time", "-of", "csv=p=0").strip().strip(","))  # comienzo del archivo: desde ahi cuenta -ss
+            if st > T: st = T  # start_time mayor que T: -ss 0
+            ss = T - st; c = f"t/c_{i}.mkv"; avance("copia", f"{k}: peso con trozos, codificando {i+1} de 6")
+            corre(["-ss", f"{ss:.3f}", "-t", "20", "-i", f"t/trozo_{i}.mkv", "-map", "0:v:0", "-an", "-sn", "-map_chapters", "-1", "-fps_mode", "passthrough", *video(24), c], d, que="peso con trozos")
+            pb += (d / c).stat().st_size
+            if idx is None:  # audios que quedan y todos los subtitulos, segun las pistas del trozo
+                P = pistas(f)["streams"]; idx = [int(a.strip("n")) for a in auds]
+                for j in idx:
+                    if not any(q["index"] == j and q["codec_type"] == "audio" for q in P): raise RuntimeError(f"la pista {j} del trozo no es audio: cambio el orden")
+                idx += [q["index"] for q in P if q["codec_type"] == "subtitle"]
+            fin = min(T + 26, dur); cub += max(fin - st, .1)
+            for l in sonda(f, "-show_entries", "packet=stream_index,size,pts_time", "-of", "csv=p=0").splitlines():
+                q = l.split(",")
+                try: n, pt, sz = int(q[0]), float(q[1]), int(q[2])
+                except (ValueError, IndexError): continue
+                if n in idx and st - .01 <= pt < fin + .01: x[n] = x.get(n, 0) + sz
+            mira(d)
+        for a in auds:
+            j = int(a.strip("n"))
+            if a.endswith("n"): x[j] = min(x.get(j, 0) / cub * dur, dur * 1536000 / 8)
+            else: x[j] = x.get(j, 0) / cub * dur
+        otros = sum(v / cub * dur if n not in [int(a.strip("n")) for a in auds] else v for n, v in x.items())
+        g = (pb / 120 * dur + otros) / 1e9; fps = round(m["fps"], 1); y = f"{g:.1f} GB ({g*1e9/m['tam']*100:.0f} % de la original), {fps} cuadros por segundo"; di(f"{k}: peso con trozos: {y}")
+        if g * 1e9 > tope(m): raise Apartar(f"no conviene (pide 60 % o menos y ahorrar 4 GB): quedaria en {y} | medido con trozos, sin copiarla")
+        est(k, previa=y)
+    finally: shutil.rmtree(t, ignore_errors=True)
