@@ -165,3 +165,9 @@ Programa: herramientas_compresion/tanda.py; trabajo en la portatil: AppData/Loca
 | Ne Zha 2 - El Renacer del Alma (2025) | 11.1 |  |  |  | / | 0 | copiada |
 | Inframundo 3 - La rebelión de los Lycans (2009) | 8.1 |  |  |  | / | 0 | copiada |
 <!-- TANDA2 FIN -->
+
+## TANDA DE LA PC DE ESCRITORIO (01-01-2027, 22:10)
+Ronald pidió convertir también aquí. Solo sin Dota: `tanda_pc.py` corta todo lo suyo al aparecer dota2.exe (0,09 s en la prueba; mira cada 3 s) y retoma 2 minutos después de cerrarlo.
+- Son de esta PC el segundo y el tercer filme del hombre arácnido y el de Pixar de 2017 (claves arana2, arana3 y coco). La portátil no las toma.
+- Tarea de Windows «Peliculas livianas PC (sin Dota)». Avance: AppData/Local/peliculas_pc/avance.txt. Parar: crear ahí el archivo PARAR.
+- No borra originales. Al terminar cada una, PADRE comprueba y borra según la regla de Ronald.

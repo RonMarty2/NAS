@@ -1,0 +1,115 @@
+[
+ {
+  "clave": "watchmen",
+  "ruta": "peliculas/Watchmen, los vigilantes - Ultimate Edition (2009)/Watchmen, los vigilantes - Ultimate Edition (2009) 1080p AAC.mp4",
+  "tam": 16456388647,
+  "dur": 12928.096009,
+  "fps": 60.0,
+  "audios": [
+   "1"
+  ]
+ },
+ {
+  "clave": "mentiras",
+  "ruta": "peliculas/Mentiras verdaderas (1994)/Mentiras verdaderas (1994) 1080p AC3.mkv",
+  "tam": 13247187065,
+  "dur": 8458.158,
+  "fps": 23.976023976023978,
+  "audios": [
+   "1",
+   "2"
+  ]
+ },
+ {
+  "clave": "thunderbolts",
+  "ruta": "peliculas/Thunderbolts (2025)/Thunderbolts (2025) 1080p EAC3.mkv",
+  "tam": 11394117966,
+  "dur": 7602.784,
+  "fps": 24.0,
+  "audios": [
+   "1",
+   "2",
+   "3"
+  ]
+ },
+ {
+  "clave": "spiderverso",
+  "ruta": "peliculas/Spider-Man - A través del Spider-Verso (2023)/Spider-Man - A través del Spider-Verso (2023) 1080p EAC3 Atmos.mkv",
+  "tam": 11390232872,
+  "dur": 8405.792,
+  "fps": 23.976023976023978,
+  "audios": [
+   "1",
+   "2"
+  ]
+ },
+ {
+  "clave": "nezha2",
+  "ruta": "peliculas/Ne Zha 2 - El Renacer del Alma (2025)/Ne Zha 2 - El Renacer del Alma (2025) 1080p EAC3.mkv",
+  "tam": 11118570231,
+  "dur": 8678.976,
+  "fps": 23.976023976023978,
+  "audios": [
+   "1",
+   "2",
+   "3"
+  ]
+ },
+ {
+  "clave": "inframundo3",
+  "ruta": "peliculas/Inframundo 3 - La rebelión de los Lycans (2009)/Inframundo 3 - La rebelión de los Lycans (2009) 1080p AC3.mkv",
+  "tam": 8069814967,
+  "dur": 5548.608,
+  "fps": 59.94100294985251,
+  "audios": [
+   "1",
+   "2"
+  ]
+ },
+ {
+  "clave": "juegos",
+  "ruta": "peliculas/Juegos diabólicos (1982)/Juegos diabólicos (1982).mkv",
+  "tam": 11571452268,
+  "dur": 6868.384,
+  "fps": 23.976023976023978,
+  "audios": [
+   "1",
+   "2",
+   "3"
+  ]
+ },
+ {
+  "clave": "alien",
+  "ruta": "peliculas/Alien vs. Depredador (2004)/Alien vs. Depredador (2004).mkv",
+  "tam": 9951980078,
+  "dur": 6521.088,
+  "fps": 23.976023976023978,
+  "audios": [
+   "1",
+   "2",
+   "3"
+  ]
+ },
+ {
+  "clave": "poltergeist",
+  "ruta": "peliculas/Poltergeist Activity (2015)/Poltergeist Activity (2015).mkv",
+  "tam": 9034497593,
+  "dur": 6053.28,
+  "fps": 23.976023976023978,
+  "audios": [
+   "1",
+   "2",
+   "3"
+  ]
+ },
+ {
+  "clave": "fairytail",
+  "ruta": "peliculas/Fairy Tail Dragon Cry (2017)/Fairy Tail Dragon Cry (2017).mkv",
+  "tam": 8670253088,
+  "dur": 5063.061,
+  "fps": 23.976023976023978,
+  "audios": [
+   "2"
+  ]
+ }
+]
