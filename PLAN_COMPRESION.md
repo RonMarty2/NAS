@@ -181,3 +181,5 @@ Ronald pidió apagar las dos PC. Aquí se termina La Odisea y la tanda para; NO 
 - Si Windows limpia Temp, solo hay que volver a copiarlas; no se pierde nada.
 - Con el sí de Ronald (01-01, 22:36) se borraron de la portátil las 8 originales cuya liviana está en el NAS: Deadpool, Duna, El regreso del Jedi, Quiero matar a mi jefe 2, Marcianos al ataque, Ne Zha, Mentiras verdaderas y Thunderbolts. De esas ya no hay original.
 - La original de La Odisea no se borra hasta que Ronald vea la liviana en su tele. Superman y Scary Movie esperan eso.
+- 01-01 23:22: coco EN EL NAS: 13,5 a 5,35 GB, parecido 97,0 y peor 1 % 94,1, misma duración. PADRE recalculó la huella (igual) y borró la original a las 23:23.
+- Tanda de la PC parada limpia a las 23:23. Falta arana3 (sigue sola al iniciar sesión).

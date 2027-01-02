@@ -3,6 +3,11 @@
   "pelicula": "Coco (2017)",
   "pc": "RonMarty",
   "pid": 16980,
-  "estado": "en curso",
-  "fecha": "2027-01-01 22:31:04"
+  "estado": "lista para que PADRE compruebe",
+  "fecha": "2027-01-01 23:22:52",
+  "tam": 5346831485,
+  "vmaf": [
+    97.02,
+    94.05
+  ]
 }
